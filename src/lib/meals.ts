@@ -59,6 +59,21 @@ export function getMealContext(at = new Date()) {
   return { serviceDate: date, available, current: available[available.length - 1] };
 }
 
+/** How long after the 7:15 switch a form opened earlier can still submit
+ *  yesterday's meals (someone who loaded the page at 7:14 and pressed send at 7:16). */
+const SWITCH_GRACE_MIN = 30;
+
+/** Can a review for this service date + meal be submitted right now? */
+export function isReviewOpen(serviceDate: string, meal: Meal, at = new Date()) {
+  const ctx = getMealContext(at);
+  if (serviceDate === ctx.serviceDate) return ctx.available.includes(meal);
+  const { date, minutes } = nowInIST(at);
+  const switchAt = toMinutes(MEALS[0].start) - GRACE_MIN;
+  return serviceDate === shiftDate(date, -1) && minutes >= switchAt && minutes < switchAt + SWITCH_GRACE_MIN;
+}
+
+export const isIsoDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+
 export const mealLabel = (key: string) => MEALS.find((m) => m.key === key)?.label ?? key;
 
 export const isMeal = (v: unknown): v is Meal => MEALS.some((m) => m.key === v);

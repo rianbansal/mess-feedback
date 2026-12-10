@@ -14,9 +14,9 @@ export async function getSession() {
   const supabase = await createClient();
   const { data } = await supabase.auth.getClaims();
   const userId = data?.claims?.sub;
-  if (!userId) return { supabase, userId: null, email: null, profile: null };
+  if (!userId) return { supabase, userId: null, email: null, profile: null, blocked: false };
 
-  const { data: profile } = await supabase
+  const { data: row } = await supabase
     .from("users")
     .select("id, email, role, full_name, roll_no, mess_ids, is_active")
     .eq("id", userId)
@@ -26,7 +26,9 @@ export async function getSession() {
     supabase,
     userId,
     email: (data.claims.email as string | undefined) ?? null,
-    profile: profile?.is_active ? profile : null,
+    profile: row?.is_active ? row : null,
+    /** Has a profile, but an admin blocked it. */
+    blocked: !!row && !row.is_active,
   };
 }
 

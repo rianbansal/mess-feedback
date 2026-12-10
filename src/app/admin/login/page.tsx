@@ -11,7 +11,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/admin/logi
         <p className="mt-1 text-sm text-stone-600">For mess staff and the mess committee only.</p>
       </div>
       {denied && (
-        <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800">This account isn&apos;t registered as mess staff.</p>
+        <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800">This account isn&apos;t an active staff or admin account.</p>
       )}
       <LoginForm />
     </main>

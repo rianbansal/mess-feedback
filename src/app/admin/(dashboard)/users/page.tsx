@@ -2,7 +2,6 @@ import { createStaff, removeStaff, setUserActive, updateStaffMesses } from "@/ap
 import ActionForm from "@/components/admin/ActionForm";
 import ConfirmButton from "@/components/admin/ConfirmButton";
 import { requireAdmin } from "@/lib/auth";
-import { formatDate } from "@/lib/meals";
 import type { AppUser, Mess } from "@/lib/types";
 
 export const metadata = { title: "People · Mess Feedback" };
@@ -17,9 +16,9 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
 
   let students = supabase
     .from("users")
-    .select("id, email, roll_no, is_active, created_at", { count: "exact" })
+    .select("id, email, roll_no, is_active", { count: "exact" })
     .eq("role", "student")
-    .order("created_at", { ascending: false })
+    .order("roll_no")
     .limit(50);
   if (search) students = students.or(`roll_no.ilike.%${search}%,email.ilike.%${search}%`);
 
@@ -126,7 +125,6 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
               <tr>
                 <th className="px-3 py-2">Roll no</th>
                 <th className="px-3 py-2">Email</th>
-                <th className="px-3 py-2">Joined</th>
                 <th className="px-3 py-2" />
               </tr>
             </thead>
@@ -135,7 +133,6 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
                 <tr key={s.id} className={`border-t border-stone-100 ${s.is_active ? "" : "text-stone-400"}`}>
                   <td className="px-3 py-2 font-mono">{s.roll_no}</td>
                   <td className="px-3 py-2">{s.email}</td>
-                  <td className="px-3 py-2">{formatDate(s.created_at.slice(0, 10))}</td>
                   <td className="px-3 py-2 text-right">
                     <form action={setUserActive}>
                       <input type="hidden" name="id" value={s.id} />
@@ -148,7 +145,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
             </tbody>
           </table>
         </div>
-        {(studentRes.count ?? 0) > 50 && <p className="text-xs text-stone-500">Showing the 50 newest. Search to find others.</p>}
+        {(studentRes.count ?? 0) > 50 && <p className="text-xs text-stone-500">Showing the first 50 by roll number. Search to find others.</p>}
       </section>
     </div>
   );

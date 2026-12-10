@@ -9,7 +9,7 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { CATEGORIES, EDIT_WINDOW_MS, ISSUE_TAGS, MESSAGE_MAX } from "@/lib/constants";
 import { COOKIE_OPTIONS, MESS_COOKIE } from "@/lib/cookies";
-import { getMealContext, isMeal, mealLabel, type Meal } from "@/lib/meals";
+import { getMealContext, isIsoDate, isMeal, isReviewOpen, mealLabel, type Meal } from "@/lib/meals";
 import { isUrgent, moderateMessage } from "@/lib/moderation";
 import { createServiceClient } from "@/lib/supabase/service";
 import { isUuid } from "@/lib/validation";
@@ -46,21 +46,29 @@ export async function submitFeedback(_prev: SubmitState, form: FormData): Promis
   if (!isUuid(messId)) return { ok: false, error: "Please scan the QR code on your mess table first." };
 
   // 3. Validate input. Never trust the browser.
-  const { serviceDate, available } = getMealContext();
+  // The form says which day it was showing, so a page loaded at 7:14 and sent
+  // at 7:16 still counts for that day. isReviewOpen() checks it's allowed.
+  const posted = form.get("service_date");
+  const serviceDate = isIsoDate(posted) ? posted : getMealContext().serviceDate;
   const meal = form.get("meal");
-  if (!isMeal(meal) || !available.includes(meal)) return { ok: false, error: "That meal isn't open for feedback yet." };
+  if (!isMeal(meal) || !isReviewOpen(serviceDate, meal)) {
+    return { ok: false, error: "That meal isn't open for feedback right now. Please refresh the page." };
+  }
   const overall = ratingOrNull(form.get("rating"));
   if (!overall) return { ok: false, error: "Please tap a star rating." };
 
   const categories = Object.fromEntries(CATEGORIES.map((c) => [c.key, ratingOrNull(form.get(c.key))]));
   const tags = [...new Set(form.getAll("tags").map(String))].filter((t) => (ISSUE_TAGS as readonly string[]).includes(t));
-  const { clean, flagged } = moderateMessage(String(form.get("message") ?? "").slice(0, MESSAGE_MAX));
+  // Clean first, then cut to the limit: "[number removed]" can be longer than
+  // the number it replaces, and the database rejects messages over 500 chars.
+  const { clean, flagged } = moderateMessage(String(form.get("message") ?? "").slice(0, MESSAGE_MAX * 2));
+  const message = clean.slice(0, MESSAGE_MAX).trim();
 
   const row = {
     overall_rating: overall,
     ...categories,
     tags,
-    message: clean || null,
+    message: message || null,
     message_flagged: flagged,
     is_urgent: isUrgent(tags, clean),
   };

@@ -130,7 +130,7 @@ language plpgsql security definer set search_path = '' as $$
 begin
   if coalesce(new.raw_app_meta_data ->> 'role', '') not in ('staff', 'admin')
      and not exists (select 1 from public.staff_invites where email = lower(new.email))
-     and new.email !~* '@([a-z0-9-]+\.)*nitj\.ac\.in$' then
+     and (new.email is null or new.email !~* '@([a-z0-9-]+\.)*nitj\.ac\.in$') then
     raise exception 'Only @nitj.ac.in email addresses can sign up';
   end if;
   return new;
@@ -213,7 +213,11 @@ create policy "admin reads reveal log" on public.identity_reveals
 revoke all on public.users, public.messes, public.qr_codes, public.reviews, public.identity_reveals
   from anon, authenticated;
 
-grant select on public.users, public.messes, public.qr_codes, public.identity_reveals to authenticated;
+grant select on public.messes, public.qr_codes, public.identity_reveals to authenticated;
+-- users: everything except created_at. A student's sign-up time could be
+-- matched against the time of their first review to work out who wrote it,
+-- bypassing the logged reveal, so nobody can read it through the API.
+grant select (id, email, role, full_name, roll_no, mess_ids, is_active) on public.users to authenticated;
 grant update (full_name, role, mess_ids, is_active) on public.users to authenticated;   -- RLS: admin only
 grant insert, update, delete on public.messes, public.qr_codes to authenticated;         -- RLS: admin only
 
@@ -250,6 +254,17 @@ end;
 $$;
 revoke all on function public.reveal_review_author(uuid, text) from public, anon;
 grant execute on function public.reveal_review_author(uuid, text) to authenticated;
+
+-- ---------- Finding an existing login by email (server only) ----------
+-- Used when an admin adds staff whose email already has an unfinished login
+-- (e.g. someone requested a student code with it). Only the server's secret
+-- key may call it.
+create function public.auth_user_id_by_email(p_email text) returns uuid
+language sql stable security definer set search_path = '' as $$
+  select id from auth.users where lower(email) = lower(p_email) limit 1;
+$$;
+revoke all on function public.auth_user_id_by_email(text) from public, anon, authenticated;
+grant execute on function public.auth_user_id_by_email(text) to service_role;
 
 -- ---------- Dashboard views (RLS still applies: security_invoker) ----------
 create view public.meal_stats with (security_invoker = true) as

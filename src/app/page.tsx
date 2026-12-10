@@ -17,8 +17,9 @@ import { isUuid } from "@/lib/validation";
 //   no QR scanned yet  → "scan the QR code"
 export default async function Home({ searchParams }: PageProps<"/">) {
   const { invalid } = await searchParams;
-  const { supabase, userId, profile } = await getSession();
+  const { supabase, userId, profile, blocked } = await getSession();
 
+  if (blocked) redirect("/login?error=blocked");
   if (!userId || !profile) redirect("/login");
   if (profile.role !== "student") {
     return (
@@ -78,6 +79,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     <FeedbackForm
       messName={mess.name}
       rollNo={profile.roll_no ?? ""}
+      serviceDate={ctx.serviceDate}
       dateLabel={formatDate(ctx.serviceDate)}
       meals={MEALS.map((m) => ({ key: m.key, label: m.label, open: ctx.available.includes(m.key), start: m.start }))}
       defaultMeal={ctx.current}

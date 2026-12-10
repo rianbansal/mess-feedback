@@ -16,13 +16,14 @@ type MealOption = { key: Meal; label: string; open: boolean; start: string };
 type Props = {
   messName: string;
   rollNo: string;
+  serviceDate: string;
   dateLabel: string;
   meals: MealOption[];
   defaultMeal: Meal;
   existing: Partial<Record<Meal, ExistingReview>>;
 };
 
-export default function FeedbackForm({ messName, rollNo, dateLabel, meals, defaultMeal, existing }: Props) {
+export default function FeedbackForm({ messName, rollNo, serviceDate, dateLabel, meals, defaultMeal, existing }: Props) {
   const [state, formAction, pending] = useActionState<SubmitState, FormData>(submitFeedback, null);
   const [meal, setMeal] = useState<Meal>(defaultMeal);
   // Lets the student go back from the "thank you" screen to edit.
@@ -84,6 +85,7 @@ export default function FeedbackForm({ messName, rollNo, dateLabel, meals, defau
           // Remount (and re-fill) whenever the meal or the saved feedback changes.
           key={`${meal}-${current?.editableUntil ?? "new"}`}
           meal={meal}
+          serviceDate={serviceDate}
           mealName={mealName}
           initial={current}
           action={formAction}
@@ -97,6 +99,7 @@ export default function FeedbackForm({ messName, rollNo, dateLabel, meals, defau
 
 function MealForm({
   meal,
+  serviceDate,
   mealName,
   initial,
   action,
@@ -104,6 +107,7 @@ function MealForm({
   error,
 }: {
   meal: Meal;
+  serviceDate: string;
   mealName: string;
   initial?: ExistingReview;
   action: (fd: FormData) => void;
@@ -124,6 +128,7 @@ function MealForm({
     <form action={action} className="space-y-6 px-4 pt-5">
       {/* Hidden inputs carry the tapped values to the server action */}
       <input type="hidden" name="meal" value={meal} />
+      <input type="hidden" name="service_date" value={serviceDate} />
       <input type="hidden" name="rating" value={rating || ""} />
       {CATEGORIES.map((c) => (
         <input key={c.key} type="hidden" name={c.key} value={cats[c.key] ?? ""} />

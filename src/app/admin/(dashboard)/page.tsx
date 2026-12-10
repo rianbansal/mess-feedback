@@ -1,6 +1,7 @@
 import Link from "next/link";
 import MessFilter from "@/components/admin/MessFilter";
 import { requireStaffOrAdmin } from "@/lib/auth";
+import { fetchAll } from "@/lib/fetch-all";
 import { MEALS, formatDate, mealLabel, shiftDate, todayIST } from "@/lib/meals";
 import { visibleMesses } from "@/lib/messes";
 import { fmt, ratingBg, ratingColor, summarize } from "@/lib/stats";
@@ -37,9 +38,32 @@ export default async function OverviewPage({ searchParams }: PageProps<"/admin">
   // already limits staff to their own messes).
   const messIds = selected ? [selected] : messes.map((m) => m.id);
 
-  const [statsRes, tagsRes, openRes, urgentRes] = await Promise.all([
-    supabase.from("meal_stats").select("*").in("mess_id", messIds).gte("meal_date", from30).lte("meal_date", today),
-    supabase.from("tag_counts").select("tag, count").in("mess_id", messIds).gte("meal_date", from7),
+  const [stats, tagRows, openRes, urgentRes] = await Promise.all([
+    // fetchAll: these grow with the number of messes and can pass the 1000-row API limit.
+    fetchAll<MealStatRow>((from, to) =>
+      supabase
+        .from("meal_stats")
+        .select("*")
+        .in("mess_id", messIds)
+        .gte("meal_date", from30)
+        .lte("meal_date", today)
+        .order("meal_date")
+        .order("mess_id")
+        .order("meal")
+        .range(from, to),
+    ),
+    fetchAll<{ tag: string; count: number }>((from, to) =>
+      supabase
+        .from("tag_counts")
+        .select("tag, count")
+        .in("mess_id", messIds)
+        .gte("meal_date", from7)
+        .order("meal_date")
+        .order("mess_id")
+        .order("meal")
+        .order("tag")
+        .range(from, to),
+    ),
     supabase.from("reviews").select("id", { count: "exact", head: true }).in("mess_id", messIds).neq("status", "resolved"),
     supabase
       .from("reviews")
@@ -52,7 +76,6 @@ export default async function OverviewPage({ searchParams }: PageProps<"/admin">
       .limit(5),
   ]);
 
-  const stats = (statsRes.data ?? []) as MealStatRow[];
   const week = summarize(stats.filter((r) => r.meal_date >= from7));
   const month = summarize(stats);
   const multi = !selected && messes.length > 1;
@@ -65,7 +88,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/admin">
     .sort((a, b) => b.meal_date.localeCompare(a.meal_date));
 
   const tagTotals = new Map<string, number>();
-  for (const t of tagsRes.data ?? []) tagTotals.set(t.tag, (tagTotals.get(t.tag) ?? 0) + t.count);
+  for (const t of tagRows) tagTotals.set(t.tag, (tagTotals.get(t.tag) ?? 0) + t.count);
   const topTags = [...tagTotals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
   const maxTag = topTags[0]?.[1] ?? 1;
 

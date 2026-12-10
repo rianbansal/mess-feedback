@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import MessFilter from "@/components/admin/MessFilter";
 import RevealButton from "@/components/admin/RevealButton";
 import StatusForm from "@/components/admin/StatusForm";
@@ -65,6 +66,10 @@ export default async function FeedbackPage({ searchParams }: PageProps<"/admin/f
     params.set("page", String(p));
     return `/admin/feedback?${params}`;
   };
+
+  // Page number past the end (e.g. items were resolved while on the last
+  // page): the API answers "range not satisfiable", so jump back to page 1.
+  if (page > 1 && (error?.code === "PGRST103" || (!error && rows.length === 0))) redirect(pageHref(1));
 
   const select = "rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-sm";
 

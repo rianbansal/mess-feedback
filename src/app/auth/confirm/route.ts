@@ -31,8 +31,12 @@ export async function GET(request: NextRequest) {
   }
 
   const cookieStore = await cookies();
-  const roll = cookieStore.get(PENDING_ROLL_COOKIE)?.value ?? "";
-  const problem = await ensureStudentProfile(user.id, user.email.toLowerCase(), roll);
+  // The cookie holds "email|roll" from the login form. Only use the roll if it
+  // was typed for THIS email (not a later attempt with a different email).
+  const email = user.email.toLowerCase();
+  const [pendingEmail, pendingRoll] = (cookieStore.get(PENDING_ROLL_COOKIE)?.value ?? "").split("|");
+  const roll = pendingEmail === email ? (pendingRoll ?? "") : "";
+  const problem = await ensureStudentProfile(user.id, email, roll);
   if (problem) {
     await supabase.auth.signOut();
     redirect(`/login?error=${problem}`);

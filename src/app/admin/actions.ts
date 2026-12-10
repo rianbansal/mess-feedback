@@ -169,15 +169,36 @@ export async function createStaff(_prev: ActionState, form: FormData): Promise<A
     app_metadata: { role },
   });
   await db.from("staff_invites").delete().eq("email", email);
-  if (error || !data.user) {
-    return fail(error?.message.includes("already") ? "Someone already uses that email." : error?.message ?? "Failed");
+
+  let userId = data?.user?.id;
+  let reused = false;
+  if (error || !userId) {
+    const taken = error?.code === "email_exists" || /already/i.test(error?.message ?? "");
+    if (!taken) return fail(error?.message ?? "Failed");
+
+    // The email already has a login. If it never got a profile (e.g. someone
+    // requested a student code with it and never finished), take it over;
+    // if it's a real student/staff account, refuse.
+    const { data: existingId } = await db.rpc("auth_user_id_by_email", { p_email: email });
+    if (!existingId) return fail("Someone already uses that email.");
+    const { data: row } = await db.from("users").select("role").eq("id", existingId).maybeSingle();
+    if (row) return fail(`That email already has a ${row.role} account.`);
+
+    const { error: updErr } = await db.auth.admin.updateUserById(existingId, {
+      password,
+      email_confirm: true,
+      app_metadata: { role },
+    });
+    if (updErr) return fail(updErr.message);
+    userId = existingId as string;
+    reused = true;
   }
 
   const { error: rowErr } = await db
     .from("users")
-    .insert({ id: data.user.id, email, role, full_name, mess_ids: role === "admin" ? [] : mess_ids });
+    .insert({ id: userId, email, role, full_name, mess_ids: role === "admin" ? [] : mess_ids });
   if (rowErr) {
-    await db.auth.admin.deleteUser(data.user.id); // undo half-created login
+    if (!reused) await db.auth.admin.deleteUser(userId); // undo half-created login
     return fail(rowErr.message);
   }
   console.log(`[admin] ${profile.email} created ${role} ${email}`);

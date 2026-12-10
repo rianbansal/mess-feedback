@@ -4,8 +4,8 @@
 //   intent=send   roll no + college email → Supabase emails a code + sign-in link
 //   intent=verify the code from the email (6–8 digits) → logged in; first time, we create their `users` row
 // Clicking the link in the email instead is handled by /auth/confirm.
-// The roll number is only saved AFTER the email is verified, so nobody can
-// "reserve" someone else's roll number with an email they don't own.
+// The roll number is only saved AFTER the email is verified (it is still
+// self-declared; see src/lib/students.ts).
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -50,7 +50,8 @@ async function send(email: string, roll: string, resend: boolean): Promise<Login
     );
   }
 
-  (await cookies()).set(PENDING_ROLL_COOKIE, roll, { ...COOKIE_OPTIONS, maxAge: 60 * 30 });
+  // Remember "this email → this roll no" for the sign-in link (same phone, 30 min).
+  (await cookies()).set(PENDING_ROLL_COOKIE, `${email}|${roll}`, { ...COOKIE_OPTIONS, maxAge: 60 * 30 });
   return { step: "code", email, roll, resent: resend };
 }
 
