@@ -1,47 +1,68 @@
 -- =====================================================================
--- Mess Feedback: Phase 1 schema
+-- Mess Feedback: database schema (v2: student, staff and admin logins)
 -- Paste this whole file into Supabase → SQL Editor → Run.
 --
--- Privacy design (the important bit):
---   * Students never log in and never talk to the database directly.
---     Their feedback goes through our Next.js server.
---   * The `feedback` table contains NO identity at all.
---   * The only link between a phone and a feedback row lives in
---     `submission_locks`, which has RLS on and zero policies, so no logged-in
---     user (not even the super admin) can read it. Only our server, using the
---     secret key, can, and it only uses it to stop duplicate submissions.
+-- Main tables:   users · messes · reviews
+-- Helper tables: qr_codes (several per mess) · identity_reveals (audit log)
+--
+-- Who sees what (enforced by Postgres, not just the UI):
+--   student → submits reviews (through our server), sees only their own
+--   staff   → reviews of the messes they're assigned to, WITHOUT who wrote them
+--   admin   → everything; can reveal who wrote a specific review, and every
+--             reveal is logged with a reason
 -- =====================================================================
 
 -- ---------- Enums ----------
+create type public.user_role as enum ('student', 'staff', 'admin');
 create type public.meal_type as enum ('breakfast', 'lunch', 'dinner');
-create type public.feedback_status as enum ('new', 'acknowledged', 'in_progress', 'resolved');
-create type public.staff_role as enum ('staff', 'super_admin');
+create type public.review_status as enum ('new', 'acknowledged', 'in_progress', 'resolved');
 
--- ---------- Tables ----------
+-- Helper functions live in a schema the public API doesn't expose.
+create schema if not exists private;
+revoke all on schema private from public;
+grant usage on schema private to authenticated;
 
--- One row per mess. `qr_code` is the secret part of the URL printed on the
--- table QR codes (https://your-app/q/<qr_code>). Change it to rotate the QR.
+-- ---------- 1. users ----------
+-- One row per person who can log in. `id` is the Supabase Auth user id.
+create table public.users (
+  id          uuid primary key references auth.users (id) on delete cascade,
+  email       text not null unique,
+  role        public.user_role not null default 'student',
+  full_name   text check (char_length(full_name) <= 100),
+  roll_no     text unique check (roll_no ~ '^[A-Z0-9]{5,15}$'),   -- students only
+  mess_ids    uuid[] not null default '{}',                     -- staff: messes they manage
+  is_active   boolean not null default true,
+  created_at  timestamptz not null default now(),
+  constraint students_have_roll_no check (role <> 'student' or roll_no is not null)
+);
+
+-- ---------- 2. messes ----------
 create table public.messes (
   id          uuid primary key default gen_random_uuid(),
-  name        text not null,
-  qr_code     text not null unique check (char_length(qr_code) >= 4),
+  name        text not null unique check (char_length(name) between 2 and 80),
+  location    text check (char_length(location) <= 120),
   is_active   boolean not null default true,
   created_at  timestamptz not null default now()
 );
 
--- Who is mess staff / super admin. Links to Supabase Auth users.
-create table public.staff (
-  user_id     uuid primary key references auth.users (id) on delete cascade,
-  full_name   text,
-  role        public.staff_role not null default 'staff',
+-- QR codes printed on the tables. A mess can have several (backups for a
+-- torn or faded print); each can be switched off on its own if it leaks.
+create table public.qr_codes (
+  id          uuid primary key default gen_random_uuid(),
+  mess_id     uuid not null references public.messes (id) on delete cascade,
+  code        text not null unique check (code ~ '^[a-z0-9-]{4,40}$'),
+  label       text check (char_length(label) <= 60),          -- e.g. "Table row A"
+  is_active   boolean not null default true,
   created_at  timestamptz not null default now()
 );
+create index qr_codes_mess_idx on public.qr_codes (mess_id);
 
--- The feedback itself. Deliberately has no user/device column.
-create table public.feedback (
+-- ---------- 3. reviews ----------
+create table public.reviews (
   id               uuid primary key default gen_random_uuid(),
+  user_id          uuid not null references public.users (id) on delete cascade,
   mess_id          uuid not null references public.messes (id) on delete cascade,
-  meal_date        date not null,                       -- service date in IST
+  meal_date        date not null,                        -- service date in IST
   meal             public.meal_type not null,
   overall_rating   smallint not null check (overall_rating between 1 and 5),
   taste            smallint check (taste between 1 and 5),
@@ -57,99 +78,180 @@ create table public.feedback (
                      ]::text[]
                    ),
   message          text check (char_length(message) <= 500),
-  message_flagged  boolean not null default false,       -- profanity was masked
-  is_urgent        boolean not null default false,       -- hygiene / foreign object / sickness
-  status           public.feedback_status not null default 'new',
+  message_flagged  boolean not null default false,
+  is_urgent        boolean not null default false,
+  status           public.review_status not null default 'new',
   admin_reply      text check (char_length(admin_reply) <= 500),
   replied_at       timestamptz,
   created_at       timestamptz not null default now(),
-  updated_at       timestamptz not null default now()
+  updated_at       timestamptz not null default now(),
+  -- One review per student per meal (whichever mess they ate at).
+  unique (user_id, meal_date, meal)
+);
+create index reviews_mess_date_idx on public.reviews (mess_id, meal_date desc, meal);
+create index reviews_open_idx      on public.reviews (status) where status <> 'resolved';
+create index reviews_created_idx   on public.reviews (created_at desc);
+
+-- Audit log: every time an admin looks up who wrote a review.
+create table public.identity_reveals (
+  id          bigint generated always as identity primary key,
+  review_id   uuid references public.reviews (id) on delete set null,
+  admin_id    uuid references public.users (id) on delete set null,
+  reason      text not null check (char_length(reason) between 5 and 300),
+  created_at  timestamptz not null default now()
 );
 
-create index feedback_mess_date_idx on public.feedback (mess_id, meal_date desc, meal);
-create index feedback_status_idx    on public.feedback (status) where status <> 'resolved';
-create index feedback_created_idx   on public.feedback (created_at desc);
-
--- One row per (phone, mess, day, meal). The primary key IS the
--- "one submission per meal" rule, enforced by Postgres itself.
--- device_hash = HMAC(secret, random id stored in a cookie on the phone).
-create table public.submission_locks (
-  device_hash  text not null,
-  mess_id      uuid not null references public.messes (id) on delete cascade,
-  meal_date    date not null,
-  meal         public.meal_type not null,
-  feedback_id  uuid not null references public.feedback (id) on delete cascade,
-  created_at   timestamptz not null default now(),
-  primary key (device_hash, mess_id, meal_date, meal)
-);
-
--- Keep updated_at fresh on every update.
-create function public.touch_updated_at() returns trigger
-language plpgsql as $$
+-- ---------- Triggers ----------
+create function private.touch_updated_at() returns trigger
+language plpgsql set search_path = '' as $$
 begin
   new.updated_at := now();
   return new;
 end;
 $$;
+create trigger reviews_touch before update on public.reviews
+  for each row execute function private.touch_updated_at();
 
-create trigger feedback_touch before update on public.feedback
-  for each row execute function public.touch_updated_at();
+-- Staff/admin logins (any email domain) are created by an admin through our
+-- server, which first puts the email on this short-lived invite list.
+-- RLS on + no grants = only the server's secret key can touch it.
+create table public.staff_invites (
+  email       text primary key,
+  created_at  timestamptz not null default now()
+);
+alter table public.staff_invites enable row level security;
+revoke all on public.staff_invites from anon, authenticated;
 
--- ---------- Helper functions used by RLS ----------
--- `security definer` lets these read `staff` without tripping staff's own RLS.
-create function public.is_staff() returns boolean
+-- Only college emails may sign themselves up (students). Anyone else must be
+-- on the invite list (or marked staff/admin in app_metadata, which users
+-- cannot set themselves).
+create function private.guard_new_auth_user() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if coalesce(new.raw_app_meta_data ->> 'role', '') not in ('staff', 'admin')
+     and not exists (select 1 from public.staff_invites where email = lower(new.email))
+     and new.email !~* '@([a-z0-9-]+\.)*nitj\.ac\.in$' then
+    raise exception 'Only @nitj.ac.in email addresses can sign up';
+  end if;
+  return new;
+end;
+$$;
+create trigger guard_new_auth_user before insert on auth.users
+  for each row execute function private.guard_new_auth_user();
+
+-- ---------- Helper functions for RLS ----------
+create function private.my_role() returns public.user_role
 language sql stable security definer set search_path = '' as $$
-  select exists (select 1 from public.staff where user_id = (select auth.uid()));
+  select role from public.users where id = (select auth.uid()) and is_active;
 $$;
 
-create function public.is_super_admin() returns boolean
+create function private.is_admin() returns boolean
 language sql stable security definer set search_path = '' as $$
-  select exists (
-    select 1 from public.staff
-    where user_id = (select auth.uid()) and role = 'super_admin'
+  select coalesce(private.my_role() = 'admin', false);
+$$;
+
+create function private.is_staff() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce(private.my_role() = 'staff', false);
+$$;
+
+create function private.my_mess_ids() returns uuid[]
+language sql stable security definer set search_path = '' as $$
+  select coalesce(
+    (select mess_ids from public.users where id = (select auth.uid()) and is_active),
+    '{}'
   );
 $$;
 
+revoke all on all functions in schema private from public, anon;
+grant execute on function private.my_role(), private.is_admin(), private.is_staff(), private.my_mess_ids()
+  to authenticated;
+
 -- ---------- Row Level Security ----------
-alter table public.messes            enable row level security;
-alter table public.staff             enable row level security;
-alter table public.feedback          enable row level security;
-alter table public.submission_locks  enable row level security;  -- no policies = nobody
+alter table public.users            enable row level security;
+alter table public.messes           enable row level security;
+alter table public.qr_codes         enable row level security;
+alter table public.reviews          enable row level security;
+alter table public.identity_reveals enable row level security;
 
-create policy "staff can read messes" on public.messes
-  for select to authenticated using (public.is_staff());
+-- users
+create policy "see own profile; admin sees everyone" on public.users
+  for select to authenticated using (id = (select auth.uid()) or private.is_admin());
+create policy "admin edits users" on public.users
+  for update to authenticated using (private.is_admin()) with check (private.is_admin());
 
-create policy "super admin can manage messes" on public.messes
-  for all to authenticated using (public.is_super_admin()) with check (public.is_super_admin());
-
-create policy "read own staff row, super admin reads all" on public.staff
+-- messes
+create policy "staff see their messes; admin sees all" on public.messes
   for select to authenticated
-  using (user_id = (select auth.uid()) or public.is_super_admin());
+  using (private.is_admin() or (private.is_staff() and id = any (private.my_mess_ids())));
+create policy "admin manages messes" on public.messes
+  for all to authenticated using (private.is_admin()) with check (private.is_admin());
 
-create policy "staff can read feedback" on public.feedback
-  for select to authenticated using (public.is_staff());
+-- qr_codes (admin only)
+create policy "admin manages qr codes" on public.qr_codes
+  for all to authenticated using (private.is_admin()) with check (private.is_admin());
 
-create policy "staff can update feedback" on public.feedback
-  for update to authenticated using (public.is_staff()) with check (public.is_staff());
+-- reviews
+create policy "own reviews; staff their messes; admin all" on public.reviews
+  for select to authenticated
+  using (
+    user_id = (select auth.uid())
+    or private.is_admin()
+    or (private.is_staff() and mess_id = any (private.my_mess_ids()))
+  );
+create policy "staff and admin update status" on public.reviews
+  for update to authenticated
+  using (private.is_admin() or (private.is_staff() and mess_id = any (private.my_mess_ids())))
+  with check (private.is_admin() or (private.is_staff() and mess_id = any (private.my_mess_ids())));
+
+-- identity_reveals (admin reads; rows are only written by reveal_review_author)
+create policy "admin reads reveal log" on public.identity_reveals
+  for select to authenticated using (private.is_admin());
 
 -- ---------- Table privileges (a second lock on top of RLS) ----------
--- Supabase grants everything to `anon` and `authenticated` by default.
--- We take it all back and hand out only what is needed.
-revoke all on public.messes, public.staff, public.feedback, public.submission_locks
+-- Supabase grants everything to anon/authenticated by default; take it back.
+revoke all on public.users, public.messes, public.qr_codes, public.reviews, public.identity_reveals
   from anon, authenticated;
 
-grant select on public.messes, public.staff, public.feedback to authenticated;
-grant insert, update, delete on public.messes to authenticated;          -- RLS: super admin only
--- Staff may change ONLY these columns. Editing a student's rating or
--- message is impossible even with a hand-crafted API call.
-grant update (status, admin_reply, replied_at) on public.feedback to authenticated;
+grant select on public.users, public.messes, public.qr_codes, public.identity_reveals to authenticated;
+grant update (full_name, role, mess_ids, is_active) on public.users to authenticated;   -- RLS: admin only
+grant insert, update, delete on public.messes, public.qr_codes to authenticated;         -- RLS: admin only
 
--- ---------- Views for the dashboard ----------
--- security_invoker = true means the view runs with the caller's
--- permissions, so the RLS rules above still apply.
+-- reviews: every column EXCEPT user_id is readable. Nobody (not even an
+-- admin) can read who wrote a review through the API; the only way is
+-- reveal_review_author() below, which logs it.
+grant select (id, mess_id, meal_date, meal, overall_rating, taste, quantity, hygiene, temperature,
+              service, tags, message, message_flagged, is_urgent, status, admin_reply, replied_at,
+              created_at, updated_at)
+  on public.reviews to authenticated;
+-- Staff/admin may change ONLY these. Students write reviews through our server.
+grant update (status, admin_reply, replied_at) on public.reviews to authenticated;
 
--- Per mess / day / meal totals. We store sums + counts (not averages) so the
--- app can correctly combine several days into one average.
+-- ---------- Reveal who wrote a review (admin only, logged) ----------
+create function public.reveal_review_author(p_review_id uuid, p_reason text)
+returns table (roll_no text, email text, full_name text)
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not private.is_admin() then
+    raise exception 'Only admins can reveal who wrote a review';
+  end if;
+  if char_length(trim(coalesce(p_reason, ''))) < 5 then
+    raise exception 'Please give a reason (at least 5 characters)';
+  end if;
+
+  insert into public.identity_reveals (review_id, admin_id, reason)
+  values (p_review_id, (select auth.uid()), trim(p_reason));
+
+  return query
+    select u.roll_no, u.email, u.full_name
+    from public.reviews r join public.users u on u.id = r.user_id
+    where r.id = p_review_id;
+end;
+$$;
+revoke all on function public.reveal_review_author(uuid, text) from public, anon;
+grant execute on function public.reveal_review_author(uuid, text) to authenticated;
+
+-- ---------- Dashboard views (RLS still applies: security_invoker) ----------
 create view public.meal_stats with (security_invoker = true) as
 select
   mess_id,
@@ -164,15 +266,14 @@ select
   coalesce(sum(temperature), 0)::int     as temperature_sum, count(temperature)::int as temperature_n,
   coalesce(sum(service), 0)::int         as service_sum,     count(service)::int     as service_n,
   count(*) filter (where is_urgent)::int as urgent_count
-from public.feedback
+from public.reviews
 group by mess_id, meal_date, meal;
 
--- How often each quick-issue tag was used.
 create view public.tag_counts with (security_invoker = true) as
-select f.mess_id, f.meal_date, f.meal, t.tag, count(*)::int as count
-from public.feedback f
-cross join lateral unnest(f.tags) as t(tag)
-group by f.mess_id, f.meal_date, f.meal, t.tag;
+select r.mess_id, r.meal_date, r.meal, t.tag, count(*)::int as count
+from public.reviews r
+cross join lateral unnest(r.tags) as t(tag)
+group by r.mess_id, r.meal_date, r.meal, t.tag;
 
 revoke all on public.meal_stats, public.tag_counts from anon, authenticated;
 grant select on public.meal_stats, public.tag_counts to authenticated;

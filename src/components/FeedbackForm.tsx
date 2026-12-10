@@ -7,20 +7,22 @@ import { useActionState, useState } from "react";
 import { submitFeedback, type SubmitState } from "@/app/actions";
 import { CATEGORIES, ISSUE_TAGS, MESSAGE_MAX, RATING_WORDS, URGENT_TAGS, type CategoryKey } from "@/lib/constants";
 import { formatTimeIST, type Meal } from "@/lib/meals";
-import type { ExistingFeedback } from "@/lib/types";
+import { signOutStudent } from "@/app/login/actions";
+import type { ExistingReview } from "@/lib/types";
 import Star from "./Star";
 
 type MealOption = { key: Meal; label: string; open: boolean; start: string };
 
 type Props = {
   messName: string;
+  rollNo: string;
   dateLabel: string;
   meals: MealOption[];
   defaultMeal: Meal;
-  existing: Partial<Record<Meal, ExistingFeedback>>;
+  existing: Partial<Record<Meal, ExistingReview>>;
 };
 
-export default function FeedbackForm({ messName, dateLabel, meals, defaultMeal, existing }: Props) {
+export default function FeedbackForm({ messName, rollNo, dateLabel, meals, defaultMeal, existing }: Props) {
   const [state, formAction, pending] = useActionState<SubmitState, FormData>(submitFeedback, null);
   const [meal, setMeal] = useState<Meal>(defaultMeal);
   // Lets the student go back from the "thank you" screen to edit.
@@ -33,9 +35,16 @@ export default function FeedbackForm({ messName, dateLabel, meals, defaultMeal, 
   return (
     <main className="mx-auto min-h-dvh max-w-md pb-28">
       <header className="sticky top-0 z-10 border-b border-stone-200 bg-white/95 px-4 pt-3 pb-3 backdrop-blur">
-        <p className="text-xs text-stone-500">
-          {messName} · {dateLabel}
-        </p>
+        <div className="flex items-center justify-between text-xs text-stone-500">
+          <span>
+            {messName} · {dateLabel}
+          </span>
+          <form action={signOutStudent}>
+            <button className="underline" title="Log out">
+              {rollNo} · Log out
+            </button>
+          </form>
+        </div>
         <div className="mt-2 grid grid-cols-3 gap-1 rounded-xl bg-stone-100 p-1" role="tablist">
           {meals.map((m) => (
             <button
@@ -96,7 +105,7 @@ function MealForm({
 }: {
   meal: Meal;
   mealName: string;
-  initial?: ExistingFeedback;
+  initial?: ExistingReview;
   action: (fd: FormData) => void;
   pending: boolean;
   error: string | null;
@@ -125,7 +134,8 @@ function MealForm({
 
       {initial && (
         <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          You already rated this meal. You can change it until {formatTimeIST(initial.editableUntil)}.
+          You already rated this meal at {initial.messName}. You can change it until{" "}
+          {formatTimeIST(initial.editableUntil)}.
         </p>
       )}
 
@@ -227,8 +237,9 @@ function MealForm({
       </section>
 
       <p className="text-xs leading-relaxed text-stone-500">
-        🔒 <strong>Anonymous.</strong> Mess staff never see who you are. We keep a random ID on this phone only to
-        allow one response per meal. Please write about food and service, not about people.
+        🔒 <strong>Private.</strong> Mess staff never see who wrote a review. The mess admin can look up the author of
+        a specific review only when needed (e.g. a hygiene complaint), and every look-up is recorded. Please write
+        about food and service, not about people.
       </p>
 
       <div className="fixed inset-x-0 bottom-0 border-t border-stone-200 bg-white p-3">

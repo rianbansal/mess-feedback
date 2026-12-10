@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { updateFeedback } from "@/app/admin/actions";
+import { updateReview } from "@/app/admin/actions";
 import { STATUSES, type Status } from "@/lib/constants";
 
 const STATUS_STYLE: Record<Status, string> = {
@@ -12,7 +12,7 @@ const STATUS_STYLE: Record<Status, string> = {
 };
 
 export default function StatusForm({ id, status, reply }: { id: string; status: Status; reply: string }) {
-  const [state, action, pending] = useActionState(updateFeedback, null);
+  const [state, action, pending] = useActionState(updateReview, null);
 
   return (
     <form action={action} className="mt-3 flex flex-wrap items-start gap-2 border-t border-stone-100 pt-3">

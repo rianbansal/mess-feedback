@@ -1,10 +1,10 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-// Runs before every /admin request. It refreshes the staff member's login
-// session (Supabase tokens expire hourly) and bounces logged-out visitors to
-// the login page. The real permission check is RLS in the database. This is
-// just a fast first check.
+// Runs before every page request. It keeps the Supabase login fresh (access
+// tokens expire hourly) for students, staff and admins alike, and sends
+// logged-out visitors of /admin to the staff login. Real permission checks
+// happen in the pages and in the database (RLS).
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
 
@@ -24,15 +24,25 @@ export async function proxy(request: NextRequest) {
     },
   );
 
-  const { data } = await supabase.auth.getClaims();
-  const isLoginPage = request.nextUrl.pathname === "/admin/login";
+  const path = request.nextUrl.pathname;
 
-  if (!data?.claims && !isLoginPage) {
+  // Safety net: if Supabase sends an email sign-in link to the home or login
+  // page (e.g. the redirect URL isn't allow-listed), finish it at /auth/confirm.
+  if ((path === "/" || path === "/login") && request.nextUrl.searchParams.has("code")) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/auth/confirm";
+    return NextResponse.redirect(url);
+  }
+
+  const { data } = await supabase.auth.getClaims();
+
+  if (!data?.claims && path.startsWith("/admin") && path !== "/admin/login") {
     return NextResponse.redirect(new URL("/admin/login", request.url));
   }
   return response;
 }
 
 export const config = {
-  matcher: ["/admin/:path*"],
+  // Everything except static files and the QR entry route.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|q/).*)"],
 };

@@ -1,11 +1,14 @@
 import Link from "next/link";
+import MessFilter from "@/components/admin/MessFilter";
+import RevealButton from "@/components/admin/RevealButton";
 import StatusForm from "@/components/admin/StatusForm";
+import { requireStaffOrAdmin } from "@/lib/auth";
 import { CATEGORIES, ISSUE_TAGS, STATUSES } from "@/lib/constants";
 import { MEALS, formatDate, isMeal, mealLabel } from "@/lib/meals";
-import { createClient } from "@/lib/supabase/server";
-import type { FeedbackRow } from "@/lib/types";
+import { visibleMesses } from "@/lib/messes";
+import type { ReviewRow } from "@/lib/types";
 
-export const metadata = { title: "Feedback · Mess Admin" };
+export const metadata = { title: "Reviews · Mess Feedback" };
 
 const PAGE_SIZE = 25;
 
@@ -25,9 +28,13 @@ export default async function FeedbackPage({ searchParams }: PageProps<"/admin/f
   };
   const page = Math.max(1, Number(get("page")) || 1);
 
-  const supabase = await createClient();
+  // RLS limits staff to their messes; the column grants hide who wrote each review.
+  const { supabase, profile } = await requireStaffOrAdmin();
+  const { messes, selected, nameOf } = await visibleMesses(supabase, get("mess"));
+  const isAdmin = profile.role === "admin";
+
   let q = supabase
-    .from("feedback")
+    .from("reviews")
     .select(
       "id, mess_id, meal_date, meal, overall_rating, taste, quantity, hygiene, temperature, service, tags, message, message_flagged, is_urgent, status, admin_reply, replied_at, created_at",
       { count: "exact" },
@@ -36,6 +43,7 @@ export default async function FeedbackPage({ searchParams }: PageProps<"/admin/f
     .order("created_at", { ascending: false })
     .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1);
 
+  if (selected) q = q.eq("mess_id", selected);
   if (/^\d{4}-\d{2}-\d{2}$/.test(f.date)) q = q.eq("meal_date", f.date);
   if (isMeal(f.meal)) q = q.eq("meal", f.meal);
   if (f.rating === "low") q = q.lte("overall_rating", 2);
@@ -47,12 +55,13 @@ export default async function FeedbackPage({ searchParams }: PageProps<"/admin/f
   if (f.urgent === "1") q = q.eq("is_urgent", true);
 
   const { data, count, error } = await q;
-  const rows = (data ?? []) as unknown as FeedbackRow[];
+  const rows = (data ?? []) as unknown as ReviewRow[];
   const total = count ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const showMess = !selected && messes.length > 1;
 
   const pageHref = (p: number) => {
-    const params = new URLSearchParams(Object.entries(f).filter(([, v]) => v));
+    const params = new URLSearchParams(Object.entries({ ...f, mess: selected }).filter(([, v]) => v));
     params.set("page", String(p));
     return `/admin/feedback?${params}`;
   };
@@ -61,7 +70,12 @@ export default async function FeedbackPage({ searchParams }: PageProps<"/admin/f
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-lg font-semibold">Reviews{selected ? ` · ${nameOf(selected)}` : ""}</h1>
+        <MessFilter messes={messes} value={selected} />
+      </div>
       <form className="flex flex-wrap items-end gap-2 rounded-xl border border-stone-200 bg-white p-3">
+        {selected && <input type="hidden" name="mess" value={selected} />}
         <input type="date" name="date" defaultValue={f.date} className={select} aria-label="Date" />
         <select name="meal" defaultValue={f.meal} className={select} aria-label="Meal">
           <option value="">All meals</option>
@@ -107,13 +121,14 @@ export default async function FeedbackPage({ searchParams }: PageProps<"/admin/f
           <input type="checkbox" name="urgent" value="1" defaultChecked={f.urgent === "1"} /> Urgent only
         </label>
         <button className="rounded-lg bg-stone-900 px-4 py-1.5 text-sm font-medium text-white">Apply</button>
-        <Link href="/admin/feedback" className="px-2 py-1.5 text-sm text-stone-500 underline">
+        <Link href={selected ? `/admin/feedback?mess=${selected}` : "/admin/feedback"} className="px-2 py-1.5 text-sm text-stone-500 underline">
           Clear
         </Link>
       </form>
 
       <p className="text-sm text-stone-500">
-        {error ? "Couldn't load feedback." : `${total.toLocaleString("en-IN")} result${total === 1 ? "" : "s"}`}
+        {error ? "Couldn't load reviews." : `${total.toLocaleString("en-IN")} result${total === 1 ? "" : "s"}`}
+        {!isAdmin && " · Reviewer identities are hidden."}
       </p>
 
       <ul className="space-y-3">
@@ -129,6 +144,7 @@ export default async function FeedbackPage({ searchParams }: PageProps<"/admin/f
               </span>
               <span className="text-stone-600">
                 {mealLabel(r.meal)} · {formatDate(r.meal_date)}
+                {showMess && ` · ${nameOf(r.mess_id)}`}
               </span>
               {r.is_urgent && <span className="rounded bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">Urgent</span>}
             </div>
@@ -159,6 +175,7 @@ export default async function FeedbackPage({ searchParams }: PageProps<"/admin/f
             )}
 
             <StatusForm id={r.id} status={r.status} reply={r.admin_reply ?? ""} />
+            {isAdmin && <RevealButton reviewId={r.id} />}
           </li>
         ))}
       </ul>

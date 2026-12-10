@@ -1,32 +1,27 @@
-import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
-import { COOKIE_OPTIONS, DEVICE_COOKIE, MESS_COOKIE } from "@/lib/device";
+import { COOKIE_OPTIONS, MESS_COOKIE } from "@/lib/cookies";
 import { createServiceClient } from "@/lib/supabase/service";
 
-// The QR code on every mess table points here: https://<app>/q/<qr_code>
-// We look up which mess the code belongs to, remember it (plus a random
-// device id) in cookies, and send the student to the feedback form.
-// People who never scanned a QR (random internet visitors) can't submit.
+// Every QR code on a mess table points here: https://<app>/q/<code>
+// A mess can have several codes (backups), and each can be switched off.
+// We remember which mess was scanned, then send the student on to the form
+// (which asks them to log in first if needed).
 export async function GET(request: NextRequest, { params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
 
   const db = createServiceClient();
-  const { data: mess, error } = await db
-    .from("messes")
-    .select("id")
-    .eq("qr_code", code)
+  const { data: qr, error } = await db
+    .from("qr_codes")
+    .select("mess_id, messes!inner(is_active)")
+    .eq("code", code.toLowerCase())
     .eq("is_active", true)
+    .eq("messes.is_active", true)
     .maybeSingle();
 
-  if (error) console.error("[qr] mess lookup failed:", error.message);
-  if (!mess) {
-    return NextResponse.redirect(new URL("/?invalid=1", request.url));
-  }
+  if (error) console.error("[qr] lookup failed:", error.message);
+  if (!qr) return NextResponse.redirect(new URL("/?invalid=1", request.url));
 
   const response = NextResponse.redirect(new URL("/", request.url));
-  response.cookies.set(MESS_COOKIE, mess.id, COOKIE_OPTIONS);
-  if (!request.cookies.get(DEVICE_COOKIE)) {
-    response.cookies.set(DEVICE_COOKIE, randomUUID(), COOKIE_OPTIONS);
-  }
+  response.cookies.set(MESS_COOKIE, qr.mess_id, COOKIE_OPTIONS);
   return response;
 }

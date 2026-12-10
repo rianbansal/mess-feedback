@@ -1,78 +1,118 @@
 import { cookies } from "next/headers";
+import Link from "next/link";
+import { redirect } from "next/navigation";
 import FeedbackForm from "@/components/FeedbackForm";
+import { chooseMess } from "./actions";
+import { getSession } from "@/lib/auth";
 import { EDIT_WINDOW_MS } from "@/lib/constants";
-import { DEVICE_COOKIE, MESS_COOKIE, hashDevice, isUuid } from "@/lib/device";
+import { MESS_COOKIE } from "@/lib/cookies";
 import { MEALS, formatDate, getMealContext, type Meal } from "@/lib/meals";
 import { createServiceClient } from "@/lib/supabase/service";
-import type { ExistingFeedback } from "@/lib/types";
+import type { ExistingReview } from "@/lib/types";
+import { isUuid } from "@/lib/validation";
 
-// Student home page: the feedback form.
-// It's a Server Component, so it renders HTML on the server and ships only
-// the small interactive form to the phone (fast on slow mess Wi-Fi).
+// Student home page: the review form.
+//   not logged in      → /login
+//   staff / admin      → link to the dashboard
+//   no QR scanned yet  → "scan the QR code"
 export default async function Home({ searchParams }: PageProps<"/">) {
   const { invalid } = await searchParams;
-  const cookieStore = await cookies();
-  const messId = cookieStore.get(MESS_COOKIE)?.value;
+  const { supabase, userId, profile } = await getSession();
 
-  if (!isUuid(messId)) return <ScanPrompt invalid={invalid === "1"} />;
+  if (!userId || !profile) redirect("/login");
+  if (profile.role !== "student") {
+    return (
+      <Notice title="You're logged in as mess staff">
+        <Link href="/admin" className="font-medium underline">
+          Open the dashboard
+        </Link>
+      </Notice>
+    );
+  }
 
+  // Students can't read the messes table directly (RLS), so the server looks it up.
   const db = createServiceClient();
-  const { data: mess } = await db
-    .from("messes")
-    .select("id, name")
-    .eq("id", messId)
-    .eq("is_active", true)
-    .maybeSingle();
-  if (!mess) return <ScanPrompt invalid />;
+  const { data: messes } = await db.from("messes").select("id, name, is_active").order("name");
+  const messName = new Map((messes ?? []).map((m) => [m.id, m.name]));
+
+  const messId = (await cookies()).get(MESS_COOKIE)?.value;
+  const mess = isUuid(messId) && invalid !== "1" ? messes?.find((m) => m.id === messId && m.is_active) : undefined;
+  if (!mess) {
+    // No (valid) QR scanned: let the logged-in student pick their mess instead.
+    return (
+      <Notice title="Which mess are you in?">
+        <p>
+          {invalid === "1"
+            ? "That QR code isn't active any more. Pick your mess below, or scan another code."
+            : "Scan the QR code on your table, or pick your mess:"}
+        </p>
+        <form action={chooseMess} className="mt-4 flex w-full flex-col gap-2">
+          {(messes ?? [])
+            .filter((m) => m.is_active)
+            .map((m) => (
+              <button
+                key={m.id}
+                name="mess_id"
+                value={m.id}
+                className="h-12 rounded-xl border border-stone-300 font-medium text-stone-900 hover:bg-stone-50"
+              >
+                {m.name}
+              </button>
+            ))}
+        </form>
+      </Notice>
+    );
+  }
 
   const ctx = getMealContext();
 
-  // Has this phone already rated today's meals? (for edit / "already done")
-  const existing: Partial<Record<Meal, ExistingFeedback>> = {};
-  const deviceId = cookieStore.get(DEVICE_COOKIE)?.value;
-  if (isUuid(deviceId)) {
-    const { data: locks } = await db
-      .from("submission_locks")
-      .select("meal, created_at, feedback (overall_rating, taste, quantity, hygiene, temperature, service, tags, message)")
-      .match({ device_hash: hashDevice(deviceId), mess_id: mess.id, meal_date: ctx.serviceDate });
+  // This student's reviews for today's meals (RLS only returns their own).
+  const { data: mine } = await supabase
+    .from("reviews")
+    .select("meal, mess_id, created_at, overall_rating, taste, quantity, hygiene, temperature, service, tags, message")
+    .eq("meal_date", ctx.serviceDate);
 
-    const now = new Date();
-    for (const lock of locks ?? []) {
-      const fb = Array.isArray(lock.feedback) ? lock.feedback[0] : lock.feedback;
-      if (!fb) continue;
-      const until = new Date(new Date(lock.created_at).getTime() + EDIT_WINDOW_MS);
-      existing[lock.meal as Meal] = { ...fb, editableUntil: until.toISOString(), canEdit: until > now };
-    }
-  }
+  const existing = withEditWindow(mine ?? [], (id) => messName.get(id) ?? "another mess");
 
   return (
     <FeedbackForm
       messName={mess.name}
+      rollNo={profile.roll_no ?? ""}
       dateLabel={formatDate(ctx.serviceDate)}
-      meals={MEALS.map((m) => ({
-        key: m.key,
-        label: m.label,
-        open: ctx.available.includes(m.key),
-        start: m.start,
-      }))}
+      meals={MEALS.map((m) => ({ key: m.key, label: m.label, open: ctx.available.includes(m.key), start: m.start }))}
       defaultMeal={ctx.current}
       existing={existing}
     />
   );
 }
 
-function ScanPrompt({ invalid }: { invalid?: boolean }) {
+/** Adds "can still edit until …" to each of today's reviews (2-hour window). */
+function withEditWindow(
+  rows: (Omit<ExistingReview, "editableUntil" | "canEdit" | "messName"> & { meal: string; mess_id: string; created_at: string })[],
+  messName: (id: string) => string,
+) {
+  const now = Date.now();
+  const existing: Partial<Record<Meal, ExistingReview>> = {};
+  for (const { meal, mess_id, created_at, ...r } of rows) {
+    const until = new Date(created_at).getTime() + EDIT_WINDOW_MS;
+    existing[meal as Meal] = {
+      ...r,
+      messName: messName(mess_id),
+      editableUntil: new Date(until).toISOString(),
+      canEdit: until > now,
+    };
+  }
+  return existing;
+}
+
+function Notice({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-4 p-6 text-center">
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-3 p-6 text-center">
       <div className="text-5xl" aria-hidden>
         🍽️
       </div>
-      <h1 className="text-xl font-semibold">Mess Feedback</h1>
-      <p className="text-stone-600">
-        {invalid
-          ? "That QR code isn't valid any more. Please scan the QR code on your mess table again."
-          : "Scan the QR code on your mess table to rate today's meal. It takes 10 seconds and it's anonymous."}
-      </p>
+      <h1 className="text-xl font-semibold">{title}</h1>
+      <div className="w-full text-stone-600">{children}</div>
     </main>
   );
 }
