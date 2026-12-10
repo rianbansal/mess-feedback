@@ -2,7 +2,7 @@
 
 // Student login in two steps, handled by ONE action so both steps share state:
 //   intent=send   roll no + college email → Supabase emails a code + sign-in link
-//   intent=verify the 6-digit code → logged in; first time, we create their `users` row
+//   intent=verify the code from the email (6–8 digits) → logged in; first time, we create their `users` row
 // Clicking the link in the email instead is handled by /auth/confirm.
 // The roll number is only saved AFTER the email is verified, so nobody can
 // "reserve" someone else's roll number with an email they don't own.

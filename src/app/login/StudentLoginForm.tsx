@@ -25,7 +25,7 @@ export default function StudentLoginForm() {
             pattern="[0-9]*"
             maxLength={10}
             autoFocus
-            placeholder="123456"
+            placeholder="12345678"
             className={`${input} text-center text-2xl tracking-[0.4em]`}
           />
         </label>

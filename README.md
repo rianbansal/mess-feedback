@@ -133,7 +133,7 @@ Supabase's built-in email sends only ~2 emails an hour, which is not enough for 
    - **Sender email:** your Gmail address. **Sender name:** `Mess Feedback`
    - **Host:** `smtp.gmail.com`. **Port:** `465`
    - **Username:** your Gmail address. **Password:** the 16-character app password
-4. *(Recommended)* In **Authentication → Emails → Templates**, open both **Confirm signup** and **Magic Link**. Make each email show a 6-digit code as well as the link by putting this in the body:
+4. *(Recommended)* In **Authentication → Emails → Templates**, open both **Confirm signup** and **Magic Link**. Make each email show a code (Supabase sends 6–8 digits, set under Sign In / Providers → Email → "Email OTP Length") as well as the link by putting this in the body:
 
    ```html
    <h2>Your Mess Feedback code</h2>
