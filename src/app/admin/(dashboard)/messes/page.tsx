@@ -5,7 +5,7 @@ import { requireAdmin } from "@/lib/auth";
 
 export const metadata = { title: "Messes · Mess Feedback" };
 
-const input = "rounded-lg border border-stone-300 px-3 py-1.5 text-sm";
+const input = "field py-2 text-sm";
 
 export default async function MessesPage() {
   const { supabase } = await requireAdmin();
@@ -17,21 +17,24 @@ export default async function MessesPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-lg font-semibold">Messes &amp; QR codes</h1>
+      <div>
+        <p className="eyebrow text-grape">Admin</p>
+        <h1 className="mt-1 font-display text-3xl font-bold tracking-tight">Messes &amp; QR codes</h1>
+      </div>
 
       <ul className="grid gap-3 sm:grid-cols-2">
         {(messes ?? []).map((m) => (
           <li key={m.id}>
             <Link
               href={`/admin/messes/${m.id}`}
-              className="block rounded-xl border border-stone-200 bg-white p-4 hover:border-stone-400"
+              className="card block p-5 transition hover:-translate-y-0.5 hover:border-ink/30"
             >
               <div className="flex items-center justify-between">
-                <span className="font-medium">{m.name}</span>
-                {!m.is_active && <span className="rounded bg-stone-200 px-2 py-0.5 text-xs">Inactive</span>}
+                <span className="font-display text-lg font-semibold">{m.name}</span>
+                {!m.is_active && <span className="rounded-full bg-paper px-2.5 py-0.5 text-xs text-muted">Inactive</span>}
               </div>
-              {m.location && <div className="text-sm text-stone-500">{m.location}</div>}
-              <div className="mt-2 text-sm text-stone-600">
+              {m.location && <div className="text-sm text-muted">{m.location}</div>}
+              <div className="mt-2 text-sm text-ink-soft">
                 {activeCodes(m.id)} active QR code{activeCodes(m.id) === 1 ? "" : "s"} · Manage →
               </div>
             </Link>
@@ -39,9 +42,9 @@ export default async function MessesPage() {
         ))}
       </ul>
 
-      <section className="rounded-xl border border-stone-200 bg-white p-4">
-        <h2 className="font-medium">Add a mess</h2>
-        <p className="text-sm text-stone-500">It starts with one QR code; add backups on its page.</p>
+      <section className="card p-5">
+        <h2 className="font-display text-lg font-semibold">Add a mess</h2>
+        <p className="text-sm text-muted">It starts with one QR code; add backups on its page.</p>
         <ActionForm action={createMess} submitLabel="Add mess" resetOnSuccess className="mt-3 flex flex-wrap items-center gap-2">
           <input name="name" required minLength={2} maxLength={80} placeholder="Name, e.g. Mega Mess" className={input} />
           <input name="location" maxLength={120} placeholder="Location (optional)" className={input} />

@@ -5,17 +5,17 @@ import { updateReview } from "@/app/admin/actions";
 import { STATUSES, type Status } from "@/lib/constants";
 
 const STATUS_STYLE: Record<Status, string> = {
-  new: "bg-sky-50 text-sky-800 border-sky-200",
-  acknowledged: "bg-violet-50 text-violet-800 border-violet-200",
-  in_progress: "bg-amber-50 text-amber-800 border-amber-200",
-  resolved: "bg-emerald-50 text-emerald-800 border-emerald-200",
+  new: "bg-sky-soft text-[#2858b8] border-transparent",
+  acknowledged: "bg-grape-soft text-[#6f3f9b] border-transparent",
+  in_progress: "bg-sun-soft text-[#7a5500] border-transparent",
+  resolved: "bg-leaf-soft text-[#1f7a50] border-transparent",
 };
 
 export default function StatusForm({ id, status, reply }: { id: string; status: Status; reply: string }) {
   const [state, action, pending] = useActionState(updateReview, null);
 
   return (
-    <form action={action} className="mt-3 flex flex-wrap items-start gap-2 border-t border-stone-100 pt-3">
+    <form action={action} className="mt-3 flex flex-wrap items-start gap-2 border-t border-line pt-3">
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="previous_reply" value={reply} />
       <select
@@ -36,16 +36,16 @@ export default function StatusForm({ id, status, reply }: { id: string; status: 
         maxLength={500}
         placeholder="Reply (optional, shown to students later)"
         aria-label="Reply"
-        className="min-w-48 flex-1 rounded-lg border border-stone-300 px-2 py-1.5 text-sm"
+        className="field min-w-48 flex-1 py-2 text-sm"
       />
       <button
         disabled={pending}
-        className="rounded-lg border border-stone-300 px-3 py-1.5 text-sm font-medium hover:bg-stone-100 disabled:opacity-50"
+        className="btn-soft h-9 px-4 text-sm disabled:opacity-50"
       >
         {pending ? "Saving…" : "Save"}
       </button>
       {state && (
-        <span className={`self-center text-xs ${state.ok ? "text-emerald-700" : "text-red-700"}`}>{state.message}</span>
+        <span className={`self-center text-xs ${state.ok ? "text-[#1f7a50]" : "text-[#c2410c]"}`}>{state.message}</span>
       )}
     </form>
   );

@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Logo, Shapes, Sparkle } from "@/components/Decor";
 import FeedbackForm from "@/components/FeedbackForm";
 import { chooseMess } from "./actions";
 import { getSession } from "@/lib/auth";
@@ -24,8 +25,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   if (profile) {
     return (
       <Notice title="You're logged in as mess staff">
-        <Link href="/admin" className="font-medium underline">
-          Open the dashboard
+        <Link href="/admin" className="btn-primary mt-3 h-12 px-6">
+          Open the dashboard →
         </Link>
       </Notice>
     );
@@ -48,17 +49,26 @@ export default async function Home({ searchParams }: PageProps<"/">) {
             ? "That QR code isn't active any more. Pick your mess below, or scan another code."
             : "Scan the QR code on your table, or pick your mess:"}
         </p>
-        <form action={chooseMess} className="mt-4 flex w-full flex-col gap-2">
+        <form action={chooseMess} className="mt-5 flex w-full flex-col gap-2.5">
           {(messes ?? [])
             .filter((m) => m.is_active)
-            .map((m) => (
+            .map((m, i) => (
               <button
                 key={m.id}
                 name="mess_id"
                 value={m.id}
-                className="h-12 rounded-xl border border-stone-300 font-medium text-stone-900 hover:bg-stone-50"
+                className="card flex items-center gap-3 rounded-2xl px-4 py-3.5 text-left transition hover:border-ink/30 active:scale-[0.99]"
               >
-                {m.name}
+                <span
+                  aria-hidden
+                  className={`grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg ${["bg-leaf-soft", "bg-sun-soft", "bg-grape-soft", "bg-sky-soft"][i % 4]}`}
+                >
+                  🍽️
+                </span>
+                <span className="flex-1 font-semibold text-ink">{m.name}</span>
+                <span aria-hidden className="text-muted">
+                  →
+                </span>
               </button>
             ))}
         </form>
@@ -111,12 +121,15 @@ function withEditWindow(
 
 function Notice({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-3 p-6 text-center">
-      <div className="text-5xl" aria-hidden>
-        🍽️
-      </div>
-      <h1 className="text-xl font-semibold">{title}</h1>
-      <div className="w-full text-stone-600">{children}</div>
+    <main className="mx-auto min-h-dvh max-w-md px-4 pt-4 pb-10">
+      <Logo />
+      <section className="relative mt-10">
+        <Shapes tone="sun" className="absolute top-0 right-0 w-[72px]" />
+        <Sparkle className="absolute top-20 right-24 h-4 w-4" color="var(--color-leaf)" />
+        <p className="eyebrow text-leaf">Mess feedback</p>
+        <h1 className="mt-2 pr-24 font-display text-[34px] leading-[1.05] font-bold tracking-tight">{title}</h1>
+        <div className="mt-3 w-full text-ink-soft">{children}</div>
+      </section>
     </main>
   );
 }

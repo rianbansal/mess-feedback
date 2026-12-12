@@ -33,13 +33,13 @@ export default function ActionForm({ action, submitLabel, children, className, b
           disabled={pending}
           className={
             buttonClassName ??
-            "rounded-lg bg-stone-900 px-4 py-1.5 text-sm font-medium text-white disabled:bg-stone-400"
+            "btn-primary h-9 px-4 text-sm"
           }
         >
           {pending ? "Saving…" : submitLabel}
         </button>
         {state && (
-          <span role="status" className={`text-xs ${state.ok ? "text-emerald-700" : "text-red-700"}`}>
+          <span role="status" className={`text-xs ${state.ok ? "text-[#1f7a50]" : "text-[#c2410c]"}`}>
             {state.message}
           </span>
         )}

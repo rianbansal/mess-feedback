@@ -9,35 +9,35 @@ export default function LoginForm() {
   return (
     <form action={action} className="space-y-4">
       <label className="block">
-        <span className="text-sm font-medium">Email</span>
+        <span className="text-sm font-semibold text-ink-soft">Email</span>
         <input
           name="email"
           type="email"
           required
           autoComplete="username"
-          className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2"
+          className="field mt-1.5"
         />
       </label>
       <label className="block">
-        <span className="text-sm font-medium">Password</span>
+        <span className="text-sm font-semibold text-ink-soft">Password</span>
         <input
           name="password"
           type="password"
           required
           autoComplete="current-password"
-          className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2"
+          className="field mt-1.5"
         />
       </label>
       {state?.error && (
-        <p role="alert" className="text-sm text-red-700">
+        <p role="alert" className="rounded-2xl bg-coral-soft px-4 py-2 text-sm text-[#b3410f]">
           {state.error}
         </p>
       )}
       <button
         disabled={pending}
-        className="h-11 w-full rounded-lg bg-stone-900 font-medium text-white disabled:bg-stone-400"
+        className="btn-primary h-12 w-full text-base"
       >
-        {pending ? "Signing in…" : "Sign in"}
+        {pending ? "Signing in…" : "Sign in →"}
       </button>
     </form>
   );

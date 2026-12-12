@@ -7,6 +7,7 @@ import { requireStaffOrAdmin } from "@/lib/auth";
 import { CATEGORIES, ISSUE_TAGS, STATUSES } from "@/lib/constants";
 import { MEALS, formatDate, isMeal, mealLabel } from "@/lib/meals";
 import { visibleMesses } from "@/lib/messes";
+import { MEAL_THEME, ratingTone } from "@/lib/theme";
 import type { ReviewRow } from "@/lib/types";
 
 export const metadata = { title: "Reviews · Mess Feedback" };
@@ -71,15 +72,18 @@ export default async function FeedbackPage({ searchParams }: PageProps<"/admin/f
   // page): the API answers "range not satisfiable", so jump back to page 1.
   if (page > 1 && (error?.code === "PGRST103" || (!error && rows.length === 0))) redirect(pageHref(1));
 
-  const select = "rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-sm";
+  const select = "pill-select";
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-lg font-semibold">Reviews{selected ? ` · ${nameOf(selected)}` : ""}</h1>
+        <div>
+          <p className="eyebrow text-leaf">{selected ? nameOf(selected) : "All messes"}</p>
+          <h1 className="mt-1 font-display text-3xl font-bold tracking-tight">Reviews</h1>
+        </div>
         <MessFilter messes={messes} value={selected} />
       </div>
-      <form className="flex flex-wrap items-end gap-2 rounded-xl border border-stone-200 bg-white p-3">
+      <form className="card flex flex-wrap items-center gap-2 p-3 sm:rounded-full">
         {selected && <input type="hidden" name="mess" value={selected} />}
         <input type="date" name="date" defaultValue={f.date} className={select} aria-label="Date" />
         <select name="meal" defaultValue={f.meal} className={select} aria-label="Meal">
@@ -122,16 +126,16 @@ export default async function FeedbackPage({ searchParams }: PageProps<"/admin/f
             </option>
           ))}
         </select>
-        <label className="flex items-center gap-1 text-sm">
+        <label className="flex items-center gap-1.5 rounded-full bg-coral-soft px-3 py-2 text-sm font-medium text-[#a8370b]">
           <input type="checkbox" name="urgent" value="1" defaultChecked={f.urgent === "1"} /> Urgent only
         </label>
-        <button className="rounded-lg bg-stone-900 px-4 py-1.5 text-sm font-medium text-white">Apply</button>
-        <Link href={selected ? `/admin/feedback?mess=${selected}` : "/admin/feedback"} className="px-2 py-1.5 text-sm text-stone-500 underline">
+        <button className="btn-primary h-9 px-4 text-sm">Apply</button>
+        <Link href={selected ? `/admin/feedback?mess=${selected}` : "/admin/feedback"} className="px-2 py-1.5 text-sm text-muted underline">
           Clear
         </Link>
       </form>
 
-      <p className="text-sm text-stone-500">
+      <p className="text-sm text-muted">
         {error ? "Couldn't load reviews." : `${total.toLocaleString("en-IN")} result${total === 1 ? "" : "s"}`}
         {!isAdmin && " · Reviewer identities are hidden."}
       </p>
@@ -140,24 +144,26 @@ export default async function FeedbackPage({ searchParams }: PageProps<"/admin/f
         {rows.map((r) => (
           <li
             key={r.id}
-            className={`rounded-xl border bg-white p-4 ${r.is_urgent ? "border-red-300" : "border-stone-200"}`}
+            className={`card p-5 ${r.is_urgent ? "border-coral/60 ring-4 ring-coral/10" : ""}`}
           >
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-              <span className="text-amber-500" aria-label={`${r.overall_rating} stars`}>
-                {"★".repeat(r.overall_rating)}
-                <span className="text-stone-300">{"★".repeat(5 - r.overall_rating)}</span>
+              <span className={`rounded-full px-2.5 py-1 font-display text-sm font-bold ${ratingTone(r.overall_rating).soft} ${ratingTone(r.overall_rating).text}`}>
+                {r.overall_rating}★
               </span>
-              <span className="text-stone-600">
-                {mealLabel(r.meal)} · {formatDate(r.meal_date)}
+              <span className={`rounded-full px-2.5 py-1 text-xs font-semibold text-ink-soft ${MEAL_THEME[r.meal].soft}`}>
+                {MEAL_THEME[r.meal].emoji} {mealLabel(r.meal)}
+              </span>
+              <span className="text-ink-soft">
+                {formatDate(r.meal_date)}
                 {showMess && ` · ${nameOf(r.mess_id)}`}
               </span>
-              {r.is_urgent && <span className="rounded bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">Urgent</span>}
+              {r.is_urgent && <span className="rounded-full bg-coral px-2.5 py-0.5 text-xs font-semibold text-white">Urgent</span>}
             </div>
 
             {r.tags.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-1">
+              <div className="mt-3 flex flex-wrap gap-1.5">
                 {r.tags.map((t) => (
-                  <span key={t} className="rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-700">
+                  <span key={t} className="rounded-full bg-paper px-2.5 py-1 text-xs font-medium text-ink-soft">
                     {t}
                   </span>
                 ))}
@@ -165,7 +171,7 @@ export default async function FeedbackPage({ searchParams }: PageProps<"/admin/f
             )}
 
             {CATEGORIES.some((c) => r[c.key]) && (
-              <p className="mt-2 text-xs text-stone-500">
+              <p className="mt-2 text-xs text-muted">
                 {CATEGORIES.filter((c) => r[c.key])
                   .map((c) => `${c.label} ${r[c.key]}`)
                   .join(" · ")}
@@ -173,9 +179,9 @@ export default async function FeedbackPage({ searchParams }: PageProps<"/admin/f
             )}
 
             {r.message && (
-              <blockquote className="mt-2 border-l-2 border-stone-300 pl-3 text-stone-800">
+              <blockquote className="mt-3 rounded-2xl bg-paper px-4 py-3 text-ink before:mr-1 before:font-display before:text-xl before:text-muted before:content-['“']">
                 {r.message}
-                {r.message_flagged && <span className="ml-2 text-xs text-stone-400">(abusive words hidden)</span>}
+                {r.message_flagged && <span className="ml-2 text-xs text-muted">(abusive words hidden)</span>}
               </blockquote>
             )}
 
@@ -188,7 +194,7 @@ export default async function FeedbackPage({ searchParams }: PageProps<"/admin/f
       {pages > 1 && (
         <nav className="flex items-center justify-between text-sm">
           {page > 1 ? <Link href={pageHref(page - 1)} className="underline">← Newer</Link> : <span />}
-          <span className="text-stone-500">
+          <span className="text-muted">
             Page {page} of {pages}
           </span>
           {page < pages ? <Link href={pageHref(page + 1)} className="underline">Older →</Link> : <span />}

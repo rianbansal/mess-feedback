@@ -27,7 +27,7 @@ export const fmt = (n: number | null, digits = 1) => (n === null ? "-" : n.toFix
 
 /** Tailwind text colour for a 1-5 average. */
 export const ratingColor = (avg: number | null) =>
-  avg === null ? "text-stone-400" : avg < 2.5 ? "text-red-600" : avg < 3.5 ? "text-amber-600" : "text-emerald-600";
+  avg === null ? "text-muted" : avg < 2.5 ? "text-[#d9531c]" : avg < 3.5 ? "text-[#9a6b00]" : "text-[#1f7a50]";
 
 export const ratingBg = (avg: number | null) =>
-  avg === null ? "bg-stone-300" : avg < 2.5 ? "bg-red-500" : avg < 3.5 ? "bg-amber-400" : "bg-emerald-500";
+  avg === null ? "bg-line" : avg < 2.5 ? "bg-coral" : avg < 3.5 ? "bg-sun" : "bg-leaf";

@@ -11,7 +11,7 @@ import { isUuid } from "@/lib/validation";
 
 export const metadata = { title: "Mess · Mess Feedback" };
 
-const input = "rounded-lg border border-stone-300 px-3 py-1.5 text-sm";
+const input = "field py-2 text-sm";
 
 export default async function MessPage({ params }: PageProps<"/admin/messes/[id]">) {
   const { id } = await params;
@@ -37,14 +37,14 @@ export default async function MessPage({ params }: PageProps<"/admin/messes/[id]
   return (
     <div className="space-y-6">
       <div className="print:hidden">
-        <Link href="/admin/messes" className="text-sm text-stone-500 underline">
+        <Link href="/admin/messes" className="text-sm text-muted underline">
           ← All messes
         </Link>
-        <h1 className="mt-1 text-lg font-semibold">{mess.name}</h1>
+        <h1 className="mt-2 font-display text-3xl font-bold tracking-tight">{mess.name}</h1>
       </div>
 
-      <section className="rounded-xl border border-stone-200 bg-white p-4 print:hidden">
-        <h2 className="font-medium">Details</h2>
+      <section className="card p-4 print:hidden">
+        <h2 className="font-display text-lg font-semibold">Details</h2>
         <ActionForm action={updateMess} submitLabel="Save" className="mt-3 flex flex-wrap items-center gap-2">
           <input type="hidden" name="id" value={mess.id} />
           <input name="name" required defaultValue={mess.name} className={input} aria-label="Name" />
@@ -57,12 +57,12 @@ export default async function MessPage({ params }: PageProps<"/admin/messes/[id]
 
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
-          <h2 className="font-medium">
-            QR codes <span className="text-sm font-normal text-stone-500">({active.length} active)</span>
+          <h2 className="font-display text-lg font-semibold">
+            QR codes <span className="text-sm font-normal text-muted">({active.length} active)</span>
           </h2>
           {active.length > 0 && <PrintButton label="Print active codes" />}
         </div>
-        <p className="text-sm text-stone-500 print:hidden">
+        <p className="text-sm text-muted print:hidden">
           All active codes work at the same time. Stick a couple of backups on different tables. If one gets torn
           or the link leaks, switch just that one off.
         </p>
@@ -72,21 +72,21 @@ export default async function MessPage({ params }: PageProps<"/admin/messes/[id]
             <li
               key={q.id}
               className={`rounded-xl border bg-white p-4 text-center break-inside-avoid ${
-                q.is_active ? "border-stone-200" : "border-dashed border-stone-300 opacity-60 print:hidden"
+                q.is_active ? "border-line" : "border-dashed border-line opacity-60 print:hidden"
               }`}
             >
               <div className="mx-auto w-44" dangerouslySetInnerHTML={{ __html: q.svg }} />
               <div className="mt-2 font-semibold">Rate today&apos;s meal</div>
-              <div className="text-sm text-stone-600">
+              <div className="text-sm text-ink-soft">
                 {mess.name}
                 {q.label ? ` · ${q.label}` : ""}
               </div>
-              <div className="mt-1 break-all text-[11px] text-stone-400">{q.url}</div>
+              <div className="mt-1 break-all text-[11px] text-muted">{q.url}</div>
               <div className="mt-3 flex flex-wrap justify-center gap-2 text-xs print:hidden">
                 <a
                   href={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(q.svg)}`}
                   download={`qr-${q.code}.svg`}
-                  className="rounded-md border border-stone-300 px-2 py-1 hover:bg-stone-100"
+                  className="btn-soft h-8 px-3"
                 >
                   Download
                 </a>
@@ -97,12 +97,12 @@ export default async function MessPage({ params }: PageProps<"/admin/messes/[id]
                   {q.is_active ? (
                     <ConfirmButton
                       message="Switch off this QR code? Anyone scanning it will see 'not active'."
-                      className="rounded-md border border-red-200 px-2 py-1 text-red-700 hover:bg-red-50"
+                      className="btn h-8 border border-coral/40 bg-white px-3 text-[#c2410c] hover:bg-coral-soft"
                     >
                       Switch off
                     </ConfirmButton>
                   ) : (
-                    <button className="rounded-md border border-stone-300 px-2 py-1 hover:bg-stone-100">Switch on</button>
+                    <button className="btn-soft h-8 px-3">Switch on</button>
                   )}
                 </form>
               </div>
@@ -110,8 +110,8 @@ export default async function MessPage({ params }: PageProps<"/admin/messes/[id]
           ))}
         </ul>
 
-        <div className="rounded-xl border border-stone-200 bg-white p-4 print:hidden">
-          <h3 className="text-sm font-medium">Add a QR code</h3>
+        <div className="card p-4 print:hidden">
+          <h3 className="font-display font-semibold">Add a QR code</h3>
           <ActionForm action={addQrCode} submitLabel="Add QR code" resetOnSuccess className="mt-2 flex flex-wrap items-center gap-2">
             <input type="hidden" name="mess_id" value={mess.id} />
             <input name="label" maxLength={60} placeholder="Label, e.g. Table row C (optional)" className={input} />

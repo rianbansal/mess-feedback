@@ -6,8 +6,8 @@ import type { AppUser, Mess } from "@/lib/types";
 
 export const metadata = { title: "People · Mess Feedback" };
 
-const input = "rounded-lg border border-stone-300 px-3 py-1.5 text-sm";
-const small = "rounded-md border border-stone-300 px-2 py-1 text-xs hover:bg-stone-100";
+const input = "field py-2 text-sm";
+const small = "btn-soft h-8 px-3 text-xs";
 
 // Staff and admins only. Students have no account here: who wrote a review is
 // stored encrypted on the review itself (see src/lib/identity.ts).
@@ -34,19 +34,22 @@ export default async function UsersPage() {
   return (
     <div className="space-y-8">
       <section className="space-y-3">
-        <h1 className="text-lg font-semibold">Staff &amp; admins</h1>
+        <div>
+          <p className="eyebrow text-grape">Admin</p>
+          <h1 className="mt-1 font-display text-3xl font-bold tracking-tight">Staff &amp; admins</h1>
+        </div>
         <ul className="space-y-2">
           {staff.map((u) => (
-            <li key={u.id} className={`rounded-xl border bg-white p-4 ${u.is_active ? "border-stone-200" : "border-dashed border-stone-300 opacity-70"}`}>
+            <li key={u.id} className={`rounded-xl border bg-white p-4 ${u.is_active ? "border-line" : "border-dashed border-line opacity-70"}`}>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">{u.full_name || u.email}</span>
-                {u.full_name && <span className="text-sm text-stone-500">{u.email}</span>}
-                <span className={`rounded px-2 py-0.5 text-xs ${u.role === "admin" ? "bg-violet-100 text-violet-800" : "bg-sky-100 text-sky-800"}`}>
+                <span className="font-semibold">{u.full_name || u.email}</span>
+                {u.full_name && <span className="text-sm text-muted">{u.email}</span>}
+                <span className={`rounded px-2 py-0.5 text-xs ${u.role === "admin" ? "bg-grape-soft text-[#6f3f9b]" : "bg-sky-soft text-[#2858b8]"}`}>
                   {u.role}
                 </span>
-                {!u.is_active && <span className="rounded bg-stone-200 px-2 py-0.5 text-xs">blocked</span>}
+                {!u.is_active && <span className="rounded-full bg-paper px-2.5 py-0.5 text-xs text-muted">blocked</span>}
                 {u.id === profile.id ? (
-                  <span className="ml-auto text-xs text-stone-400">you</span>
+                  <span className="ml-auto text-xs text-muted">you</span>
                 ) : (
                   <div className="ml-auto flex gap-2">
                     <form action={setUserActive}>
@@ -56,7 +59,7 @@ export default async function UsersPage() {
                     </form>
                     <form action={removeStaff}>
                       <input type="hidden" name="id" value={u.id} />
-                      <ConfirmButton message={`Remove ${u.email}? Their login will be deleted.`} className={`${small} border-red-200 text-red-700 hover:bg-red-50`}>
+                      <ConfirmButton message={`Remove ${u.email}? Their login will be deleted.`} className={`${small} border-coral/40 text-[#c2410c] hover:bg-coral-soft`}>
                         Remove
                       </ConfirmButton>
                     </form>
@@ -73,9 +76,9 @@ export default async function UsersPage() {
           ))}
         </ul>
 
-        <div className="rounded-xl border border-stone-200 bg-white p-4">
-          <h2 className="font-medium">Add staff or admin</h2>
-          <p className="text-sm text-stone-500">
+        <div className="card p-4">
+          <h2 className="font-display text-lg font-semibold">Add staff or admin</h2>
+          <p className="text-sm text-muted">
             Any email works (Gmail is fine). Share the temporary password with them privately; they can change it
             under their name in the top bar.
           </p>
@@ -90,7 +93,7 @@ export default async function UsersPage() {
               </select>
             </div>
             <div>
-              <div className="mb-1 text-xs text-stone-500">Messes (for staff)</div>
+              <div className="mb-1 text-xs text-muted">Messes (for staff)</div>
               {messCheckboxes()}
             </div>
           </ActionForm>

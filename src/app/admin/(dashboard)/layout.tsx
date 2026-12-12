@@ -1,4 +1,6 @@
 import Link from "next/link";
+import NavLinks from "@/components/admin/NavLinks";
+import { Logo } from "@/components/Decor";
 import { requireStaffOrAdmin } from "@/lib/auth";
 import { signOut } from "../actions";
 
@@ -18,28 +20,34 @@ export default async function DashboardLayout({ children }: { children: React.Re
         ]
       : []),
   ];
+  const name = profile.full_name || profile.email;
 
   return (
-    <div className="min-h-dvh bg-stone-50">
-      <header className="sticky top-0 z-10 border-b border-stone-200 bg-white print:hidden">
-        <nav className="mx-auto flex max-w-5xl flex-wrap items-center gap-1 px-4 py-2 text-sm">
-          <span className="mr-3 font-semibold">🍽️ Mess {isAdmin ? "Admin" : "Staff"}</span>
-          {links.map((l) => (
-            <Link key={l.href} href={l.href} className="rounded-md px-3 py-1.5 hover:bg-stone-100">
-              {l.label}
-            </Link>
-          ))}
-          <div className="ml-auto flex items-center gap-1">
-            <Link href="/admin/account" className="rounded-md px-3 py-1.5 text-stone-500 hover:bg-stone-100">
-              {profile.full_name || profile.email}
+    <div className="min-h-dvh bg-paper">
+      <header className="sticky top-0 z-10 px-3 pt-3 print:hidden">
+        <nav className="card mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2 sm:rounded-full sm:px-4">
+          <Logo href="/admin" label={isAdmin ? "mess admin" : "mess staff"} />
+          <div className="order-3 w-full sm:order-none sm:w-auto">
+            <NavLinks links={links} />
+          </div>
+          <div className="ml-auto flex items-center gap-1.5">
+            <Link
+              href="/admin/account"
+              title="My account"
+              className="flex items-center gap-2 rounded-full py-1 pr-3 pl-1 text-sm font-medium text-ink-soft hover:bg-paper"
+            >
+              <span className="grid h-7 w-7 place-items-center rounded-full bg-grape-soft text-xs font-bold text-[#6f3f9b] uppercase">
+                {name.slice(0, 1)}
+              </span>
+              <span className="hidden max-w-36 truncate md:inline">{name}</span>
             </Link>
             <form action={signOut}>
-              <button className="rounded-md px-3 py-1.5 text-stone-500 hover:bg-stone-100">Sign out</button>
+              <button className="btn-soft h-8 px-3 text-xs">Sign out</button>
             </form>
           </div>
         </nav>
       </header>
-      <div className="mx-auto max-w-5xl p-4">{children}</div>
+      <div className="mx-auto max-w-6xl px-4 py-6">{children}</div>
     </div>
   );
 }

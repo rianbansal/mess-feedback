@@ -1,7 +1,32 @@
 @import "tailwindcss";
 
+/* ------------------------------------------------------------------
+   Design tokens. Warm paper background, near-black ink, and a playful
+   palette where each colour has a job:
+     sun   → breakfast, "okay" ratings      leaf  → lunch, good ratings, success
+     grape → dinner, staff reveal            coral → problems, urgent
+     sky   → links, focus, info
+   ------------------------------------------------------------------ */
 @theme {
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --font-sans: var(--font-outfit), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: var(--font-outfit), system-ui, sans-serif;
+
+  --color-ink: #17171f;
+  --color-ink-soft: #4a4853;
+  --color-muted: #7a766e;
+  --color-paper: #f7f4ee;
+  --color-line: #e9e4da;
+
+  --color-sun: #fdc43f;
+  --color-sun-soft: #fff4d4;
+  --color-leaf: #3cb37a;
+  --color-leaf-soft: #e1f5ea;
+  --color-grape: #a874d4;
+  --color-grape-soft: #f1e7fa;
+  --color-coral: #ff7a45;
+  --color-coral-soft: #ffece3;
+  --color-sky: #3d7bf7;
+  --color-sky-soft: #e4edff;
 }
 
 html {
@@ -10,8 +35,55 @@ html {
 
 body {
   font-family: var(--font-sans);
+  background: var(--color-paper);
+  color: var(--color-ink);
 }
 
 details > summary::-webkit-details-marker {
   display: none;
+}
+
+/* ------------------------------------------------------------------
+   Reusable pieces (used across student and dashboard pages)
+   ------------------------------------------------------------------ */
+@utility card {
+  @apply rounded-[28px] border border-line bg-white;
+  box-shadow: 0 1px 0 rgb(23 23 31 / 0.03), 0 12px 32px -18px rgb(23 23 31 / 0.25);
+}
+
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-full font-semibold transition select-none active:scale-[0.98] disabled:cursor-not-allowed;
+}
+@utility btn-primary {
+  @apply btn bg-ink text-white hover:bg-black disabled:bg-[#cdc8be] disabled:text-white/90;
+}
+@utility btn-outline {
+  @apply btn border-2 border-ink/80 bg-white text-ink hover:bg-paper;
+}
+@utility btn-soft {
+  @apply btn border border-line bg-white text-ink hover:border-ink/40;
+}
+
+@utility chip {
+  @apply inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-medium transition active:scale-95;
+}
+
+@utility eyebrow {
+  @apply text-[11px] font-bold tracking-[0.16em] uppercase;
+}
+
+@utility field {
+  @apply w-full rounded-2xl border border-line bg-white px-4 py-3 text-base text-ink transition outline-none placeholder:text-[#b3aea4] focus:border-ink/60 focus:ring-4 focus:ring-ink/5;
+}
+
+@utility pill-select {
+  @apply rounded-full border border-line bg-white px-3.5 py-2 text-sm font-medium text-ink outline-none focus:border-ink/60;
+}
+
+/* Marker-pen stroke behind a word, like a highlighter */
+@utility highlight {
+  background-image: linear-gradient(transparent 58%, var(--hl, var(--color-leaf-soft)) 58%, var(--hl, var(--color-leaf-soft)) 92%, transparent 92%);
+  padding: 0 0.08em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }

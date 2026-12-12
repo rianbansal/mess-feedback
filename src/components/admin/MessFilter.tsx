@@ -21,7 +21,7 @@ export default function MessFilter({ messes, value }: { messes: Mess[]; value: s
         next.delete("page");
         router.push(`${pathname}?${next}`);
       }}
-      className="rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-sm"
+      className="pill-select"
     >
       <option value="">All messes</option>
       {messes.map((m) => (

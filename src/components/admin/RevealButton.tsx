@@ -12,16 +12,16 @@ export default function RevealButton({ reviewId }: { reviewId: string }) {
 
   if (state?.ok) {
     return (
-      <p className="mt-2 rounded-lg bg-violet-50 px-3 py-2 text-sm text-violet-900">
+      <p className="mt-2 rounded-2xl bg-grape-soft px-4 py-2.5 text-sm text-[#4e2a70]">
         👤 Roll no <strong>{state.roll_no}</strong> · {state.email}
-        <span className="ml-2 text-xs text-violet-600">(this look-up was logged)</span>
+        <span className="ml-2 text-xs text-[#6f3f9b]">(this look-up was logged)</span>
       </p>
     );
   }
 
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)} className="mt-2 text-xs text-stone-500 underline">
+      <button type="button" onClick={() => setOpen(true)} className="mt-2 text-xs text-muted underline">
         Reveal student
       </button>
     );
@@ -37,15 +37,15 @@ export default function RevealButton({ reviewId }: { reviewId: string }) {
         maxLength={300}
         autoFocus
         placeholder="Reason (logged), e.g. hygiene follow-up"
-        className="min-w-56 flex-1 rounded-lg border border-violet-300 px-2 py-1.5 text-sm"
+        className="field min-w-56 flex-1 border-grape/40 py-2 text-sm"
       />
-      <button disabled={pending} className="rounded-lg bg-violet-700 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">
+      <button disabled={pending} className="btn h-9 bg-grape px-4 text-sm text-white hover:brightness-95 disabled:opacity-50">
         {pending ? "…" : "Reveal"}
       </button>
-      <button type="button" onClick={() => setOpen(false)} className="text-xs text-stone-500 underline">
+      <button type="button" onClick={() => setOpen(false)} className="text-xs text-muted underline">
         Cancel
       </button>
-      {state && !state.ok && <span className="w-full text-xs text-red-700">{state.message}</span>}
+      {state && !state.ok && <span className="w-full text-xs text-[#c2410c]">{state.message}</span>}
     </form>
   );
 }
