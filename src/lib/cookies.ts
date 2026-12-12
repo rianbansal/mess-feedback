@@ -3,7 +3,7 @@
 /** Which mess the student last scanned a QR code for. Not secret. */
 export const MESS_COOKIE = "mf_mess";
 
-/** Roll number typed on the login form, remembered for 30 minutes so the
+/** "email|roll" typed on the login form, remembered for 30 minutes so the
  *  email sign-in link (opened on the same phone) can finish registering. */
 export const PENDING_ROLL_COOKIE = "mf_pending_roll";
 

@@ -9,23 +9,14 @@ export const metadata = { title: "People · Mess Feedback" };
 const input = "rounded-lg border border-stone-300 px-3 py-1.5 text-sm";
 const small = "rounded-md border border-stone-300 px-2 py-1 text-xs hover:bg-stone-100";
 
-export default async function UsersPage({ searchParams }: PageProps<"/admin/users">) {
+// Staff and admins only. Students have no account here: who wrote a review is
+// stored encrypted on the review itself (see src/lib/identity.ts).
+export default async function UsersPage() {
   const { supabase, profile } = await requireAdmin();
-  const { q } = await searchParams;
-  const search = (typeof q === "string" ? q : "").trim().replace(/[,()%]/g, "").slice(0, 50);
 
-  let students = supabase
-    .from("users")
-    .select("id, email, roll_no, is_active", { count: "exact" })
-    .eq("role", "student")
-    .order("roll_no")
-    .limit(50);
-  if (search) students = students.or(`roll_no.ilike.%${search}%,email.ilike.%${search}%`);
-
-  const [{ data: staffRows }, { data: messRows }, studentRes] = await Promise.all([
-    supabase.from("users").select("id, email, role, full_name, mess_ids, is_active").neq("role", "student").order("role").order("email"),
+  const [{ data: staffRows }, { data: messRows }] = await Promise.all([
+    supabase.from("users").select("id, email, role, full_name, mess_ids, is_active").order("role").order("email"),
     supabase.from("messes").select("id, name, location, is_active").order("name"),
-    students,
   ]);
   const staff = (staffRows ?? []) as AppUser[];
   const messes = (messRows ?? []) as Mess[];
@@ -104,48 +95,6 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
             </div>
           </ActionForm>
         </div>
-      </section>
-
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold">
-            Students <span className="text-sm font-normal text-stone-500">({studentRes.count ?? 0}{search ? " matching" : " registered"})</span>
-          </h2>
-          <form className="flex gap-2">
-            <input name="q" defaultValue={search} placeholder="Search roll no or email" className={input} />
-            <button className={small}>Search</button>
-          </form>
-        </div>
-        <p className="text-sm text-stone-500">
-          Blocking stops a student from submitting reviews (e.g. for spam or abuse). Their past reviews stay.
-        </p>
-        <div className="overflow-x-auto rounded-xl border border-stone-200 bg-white">
-          <table className="w-full text-sm">
-            <thead className="bg-stone-50 text-left text-xs text-stone-500">
-              <tr>
-                <th className="px-3 py-2">Roll no</th>
-                <th className="px-3 py-2">Email</th>
-                <th className="px-3 py-2" />
-              </tr>
-            </thead>
-            <tbody>
-              {(studentRes.data ?? []).map((s) => (
-                <tr key={s.id} className={`border-t border-stone-100 ${s.is_active ? "" : "text-stone-400"}`}>
-                  <td className="px-3 py-2 font-mono">{s.roll_no}</td>
-                  <td className="px-3 py-2">{s.email}</td>
-                  <td className="px-3 py-2 text-right">
-                    <form action={setUserActive}>
-                      <input type="hidden" name="id" value={s.id} />
-                      <input type="hidden" name="active" value={s.is_active ? "0" : "1"} />
-                      <button className={small}>{s.is_active ? "Block" : "Unblock"}</button>
-                    </form>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {(studentRes.count ?? 0) > 50 && <p className="text-xs text-stone-500">Showing the first 50 by roll number. Search to find others.</p>}
       </section>
     </div>
   );

@@ -3,14 +3,16 @@
 -- Safe to re-run: it removes the previous demo data first.
 --
 --   * 2 messes, 3 QR codes (two for AR Hostels Mess, one for Mega Mess)
---   * 80 demo students (emails @demo.nitj.ac.in, which can't receive
---     mail, so nobody can log in as them)
+--   * 80 demo students. Students have no rows of their own, so they only
+--     exist as fake author hashes on the reviews ("demo-student-01" …).
+--     Their author_enc is not real ciphertext, so "Reveal student" on a demo
+--     review says it can't be read.
 --   * ~14 days of reviews with a story: slow improvement, a very salty
 --     dinner 2 days ago, and one urgent "stone in the rice" report
 -- =====================================================================
 
--- Previous demo data (cascades to users and reviews)
-delete from auth.users where email like '%@demo.nitj.ac.in';
+-- Previous demo data
+delete from public.reviews where author_hash like 'demo-student-%';
 
 insert into public.messes (id, name, location) values
   ('00000000-0000-0000-0000-00000000a001', 'AR Hostels Mess', 'Near Boys Hostel 7'),
@@ -27,11 +29,11 @@ do $$
 declare
   v_today date := (now() at time zone 'Asia/Kolkata')::date;
   v_messes uuid[] := array['00000000-0000-0000-0000-00000000a001', '00000000-0000-0000-0000-00000000a002']::uuid[];
-  v_students uuid[];
-  v_picked uuid[];
+  v_students text[];
+  v_picked text[];
   v_date date; v_meal public.meal_type; v_start time; v_base numeric;
   v_n_a int; v_n_b int; v_mess uuid; v_r int; v_tags text[]; v_msg text;
-  v_status public.review_status; v_reply text; v_uid uuid;
+  v_status public.review_status; v_reply text;
 
   common_tags text[] := array['Too salty','Too spicy','Cold food','Undercooked','Ran out of food','Long queue'];
   bad_msgs text[] := array[
@@ -46,17 +48,9 @@ declare
     'Rotis were soft and hot, thanks!', 'Poha was great this morning', 'Rajma chawal was amazing',
     'Clean plates and quick service today', 'Aloo paratha with curd, perfect breakfast'];
 begin
-  -- 80 demo students
-  for i in 1..80 loop
-    v_uid := gen_random_uuid();
-    insert into auth.users (id, instance_id, aud, role, email, email_confirmed_at)
-    values (v_uid, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
-            format('student%s@demo.nitj.ac.in', lpad(i::text, 2, '0')), now());
-    insert into public.users (id, email, role, roll_no)
-    values (v_uid, format('student%s@demo.nitj.ac.in', lpad(i::text, 2, '0')), 'student',
-            (22103000 + i)::text);
-  end loop;
-  select array_agg(id) into v_students from public.users where email like '%@demo.nitj.ac.in';
+  -- 80 demo students (just their author hashes)
+  select array_agg(format('demo-student-%s', lpad(i::text, 2, '0'))) into v_students
+  from generate_series(1, 80) i;
 
   for d in 0..13 loop
     v_date := v_today - d;
@@ -108,9 +102,9 @@ begin
           v_status := 'new';
         end if;
 
-        insert into public.reviews (user_id, mess_id, meal_date, meal, overall_rating,
+        insert into public.reviews (author_hash, author_enc, mess_id, meal_date, meal, overall_rating,
           taste, quantity, hygiene, temperature, service, tags, message, status, admin_reply, replied_at, created_at)
-        values (v_picked[i], v_mess, v_date, v_meal, v_r,
+        values (v_picked[i], 'demo', v_mess, v_date, v_meal, v_r,
           case when random() < 0.6 then greatest(1, least(5, v_r + floor(random() * 3)::int - 1)) end,
           case when random() < 0.5 then greatest(1, least(5, v_r + floor(random() * 3)::int - 1)) end,
           case when random() < 0.5 then greatest(1, least(5, v_r + floor(random() * 3)::int - 1)) end,
@@ -124,12 +118,12 @@ begin
   end loop;
 
   -- One urgent report yesterday at lunch (AR), from a student who didn't review that meal
-  insert into public.reviews (user_id, mess_id, meal_date, meal, overall_rating, hygiene, tags, message, is_urgent, created_at)
-  select s, v_messes[1], v_today - 1, 'lunch', 1, 1, array['Foreign object found'],
+  insert into public.reviews (author_hash, author_enc, mess_id, meal_date, meal, overall_rating, hygiene, tags, message, is_urgent, created_at)
+  select s, 'demo', v_messes[1], v_today - 1, 'lunch', 1, 1, array['Foreign object found'],
          'Found a small stone in the rice, nearly broke my tooth', true,
          ((v_today - 1 + time '13:05') at time zone 'Asia/Kolkata')
   from unnest(v_students) s
-  where not exists (select 1 from public.reviews r where r.user_id = s and r.meal_date = v_today - 1 and r.meal = 'lunch')
+  where not exists (select 1 from public.reviews r where r.author_hash = s and r.meal_date = v_today - 1 and r.meal = 'lunch')
   limit 1;
 end $$;
 

@@ -13,9 +13,9 @@ Students rate each mess meal in **under 15 seconds** by scanning a QR code on th
 **Solution.** A mobile-first web app that runs in the browser on the cheapest phones and on slow mess Wi-Fi:
 
 - **QR code on every table.** Scan it, and the current meal is already selected. Tap stars and issue chips ("Too salty", "Cold food"), done.
-- **Verified students, honest feedback.** Students log in once with their roll number and a one-time code sent to their college email. One review per student per meal. Staff never see who wrote a review; the admin can look up the author of a specific review only with a logged reason. All of this is enforced by Postgres row-level security, not just hidden in the UI.
+- **Verified students, honest feedback.** Students log in once with their roll number and a one-time code sent to their college email. One review per student per meal. There is no student list anywhere: who wrote a review is stored on the review itself, encrypted with a key the database never sees. Staff never see it; the admin can look up the author of a specific review only with a logged reason. Access is enforced by Postgres row-level security, not just hidden in the UI.
 - **Dashboard for staff and admin.** Urgent issues (foreign objects, hygiene, sickness) at the top, today's rating per meal vs last week, top complaints, and a filterable review list where staff move each issue from *New → Acknowledged → In progress → Resolved* and reply.
-- **Admin tools.** Add messes, print QR codes (with backups per mess), add staff and assign them to messes, block spammers.
+- **Admin tools.** Add messes, print QR codes (with backups per mess), add staff and assign them to messes.
 - *(Phase 2)* **AI summary.** Claude turns hundreds of reviews into a short, prioritised list of issues with practical fixes.
 
 **Impact.** *(fill in after launch)*
@@ -45,7 +45,7 @@ Students rate each mess meal in **under 15 seconds** by scanning a QR code on th
 | See reviews | own only | their assigned messes | all messes |
 | See who wrote a review | | ❌ never | 🔍 one at a time, reason logged |
 | Update status / reply | | ✅ their messes | ✅ |
-| Add messes, QR codes, staff; block students | | | ✅ |
+| Add messes, QR codes, staff | | | ✅ |
 
 ## Database
 
@@ -53,16 +53,18 @@ Three main tables plus two small helpers ([`supabase/migrations/0001_init.sql`](
 
 | Table | Holds |
 | --- | --- |
-| **`users`** | everyone who can log in: role (`student` / `staff` / `admin`), email, roll no (students), assigned messes (staff), active/blocked |
+| **`users`** | staff and admins only: role (`staff` / `admin`), email, name, assigned messes (staff), active/blocked. Students have no row. |
 | **`messes`** | each mess: name, location, active |
-| **`reviews`** | ratings, tags, message, status, reply, and `user_id` (readable by **nobody** through the API) |
+| **`reviews`** | ratings, tags, message, status, reply, plus `author_enc` (encrypted roll no + email) and `author_hash` (keyed hash of the email); neither is readable through the API |
 | `qr_codes` | several codes per mess, each with a label and an on/off switch |
 | `identity_reveals` | audit log: which admin looked up which review's author, when, and why |
 
 Privacy guarantees, each enforced by Postgres:
 
-- **Column grants:** `reviews.user_id` isn't readable by any logged-in user, admins included.
-- **`reveal_review_author(review, reason)`:** the only way to see an author. It checks the caller is an admin, requires a reason, and writes to `identity_reveals`.
+- **Encrypted authors:** the app seals `{roll no, email}` with AES-256-GCM using `IDENTITY_KEY`, which lives only in the app's environment. Someone with full database access sees ciphertext and an HMAC, not a student. The student's roll no is kept the same way in their login's `app_metadata`, so an email stays tied to the roll no it first registered.
+- **Column grants:** `reviews.author_enc` / `author_hash` aren't readable by any logged-in user, admins included.
+- **`reveal_review_author(review, reason)`:** the only way to see an author. It checks the caller is an admin, requires a reason, writes to `identity_reveals`, and returns the ciphertext, which only the app server can open.
+- **What's still in Supabase Auth:** each student's email (needed to send login codes), not linked to any review.
 - **Sign-up guard:** blocks any self sign-up that isn't `@nitj.ac.in` (including subdomains such as `@ha.nitj.ac.in`). Staff with other emails are created by an admin.
 - **Message cleaning:** abusive words are masked, and phone numbers and emails are removed, before saving.
 
@@ -84,7 +86,7 @@ Privacy guarantees, each enforced by Postgres:
 mess-feedback/
 ├── supabase/
 │   ├── migrations/0001_init.sql   # tables, RLS, grants, reveal function, views
-│   └── seed.sql                   # 2 messes, 3 QR codes, 80 demo students, ~14 days of reviews
+│   └── seed.sql                   # 2 messes, 3 QR codes, ~14 days of reviews from 80 fake authors
 ├── src/
 │   ├── proxy.ts                   # keeps logins fresh, guards /admin
 │   ├── app/
@@ -99,6 +101,7 @@ mess-feedback/
 │   ├── components/                # FeedbackForm, Star, admin/*
 │   └── lib/
 │       ├── auth.ts                # getSession / requireStaffOrAdmin / requireAdmin
+│       ├── identity.ts            # seal / open student identity, author hash (IDENTITY_KEY)
 │       ├── meals.ts               # meal timings + "which meal is now" (IST)
 │       ├── moderation.ts          # abuse / personal-data masking, urgency
 │       ├── validation.ts          # college email + roll number rules
@@ -174,6 +177,7 @@ cp .env.example .env.local
 | `NEXT_PUBLIC_SUPABASE_URL` | Project Settings → Data API → Project URL |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Project Settings → API Keys → Publishable key (`sb_publishable_…`) |
 | `SUPABASE_SECRET_KEY` | Project Settings → API Keys → Secret key (`sb_secret_…`). **Never share or commit this.** |
+| `IDENTITY_KEY` | Generate once: `openssl rand -base64 32`. Encrypts who wrote each review. **Never share, commit or change it:** with a new key, old reviews can't be revealed and every student counts as new for the current meal. Back it up somewhere safe. |
 | `NEXT_PUBLIC_SITE_URL` | *(production)* your live address, e.g. `https://mess-feedback.vercel.app`, used inside QR codes |
 
 ### 6. Run it
@@ -188,7 +192,7 @@ npm run dev
 ### 7. Deploy to Vercel
 
 1. Import the GitHub repository at <https://vercel.com>.
-2. Add the environment variables, including `NEXT_PUBLIC_SITE_URL`, then click **Deploy**.
+2. Add the environment variables, including `IDENTITY_KEY` (the same value as locally if you want to reveal reviews written there) and `NEXT_PUBLIC_SITE_URL`, then click **Deploy**.
 3. In Supabase, go to **Authentication → URL Configuration** and set the **Site URL** to your Vercel address.
 
 ### 8. Print QR codes

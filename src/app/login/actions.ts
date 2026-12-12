@@ -2,16 +2,16 @@
 
 // Student login in two steps, handled by ONE action so both steps share state:
 //   intent=send   roll no + college email → Supabase emails a code + sign-in link
-//   intent=verify the code from the email (6–8 digits) → logged in; first time, we create their `users` row
+//   intent=verify the code from the email (6–8 digits) → logged in; first time, we save their roll no
 // Clicking the link in the email instead is handled by /auth/confirm.
-// The roll number is only saved AFTER the email is verified (it is still
-// self-declared; see src/lib/students.ts).
+// The roll number is only saved AFTER the email is verified, sealed into the
+// login's app_metadata (students have no `users` row; see src/lib/students.ts).
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { COOKIE_OPTIONS, PENDING_ROLL_COOKIE } from "@/lib/cookies";
 import { siteUrl } from "@/lib/site";
-import { LOGIN_PROBLEMS, checkPair, ensureStudentProfile } from "@/lib/students";
+import { LOGIN_PROBLEMS, checkPair, ensureStudentRoll } from "@/lib/students";
 import { createClient } from "@/lib/supabase/server";
 import { COLLEGE_EMAIL_RE, ROLL_RE, normalizeEmail, normalizeRoll } from "@/lib/validation";
 
@@ -63,7 +63,7 @@ async function verify(prev: Extract<LoginState, { step: "code" }>, form: FormDat
   const { data, error } = await supabase.auth.verifyOtp({ email: prev.email, token, type: "email" });
   if (error || !data.user) return { ...prev, resent: false, error: "That code is wrong or has expired." };
 
-  const problem = await ensureStudentProfile(data.user.id, prev.email, prev.roll);
+  const problem = await ensureStudentRoll(supabase, data.user, prev.roll);
   if (problem) {
     await supabase.auth.signOut();
     return { step: "details", error: LOGIN_PROBLEMS[problem], email: prev.email, roll: prev.roll };

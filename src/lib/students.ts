@@ -1,14 +1,16 @@
 import "server-only";
+import type { SupabaseClient, User } from "@supabase/supabase-js";
+import { openRoll, sealRoll } from "./identity";
 import { createServiceClient } from "./supabase/service";
 import { ROLL_RE } from "./validation";
 
 // Kept out of the "use server" actions file on purpose: everything exported
 // from there becomes callable from the browser, and these must not be.
 //
-// Note: roll numbers are self-declared. The email is verified, but there is
-// no official roll list to check the number against, so the first verified
-// student to register a roll number keeps it. If that's ever wrong, an admin
-// can fix the users row in Supabase.
+// Students have no `users` row. Their roll no is sealed (see identity.ts) into
+// their Supabase Auth app_metadata, which students can't change themselves,
+// so the first roll no a verified email registers stays with it. Roll numbers
+// are still self-declared: there is no official roll list to check against.
 
 /** Every problem the login can report. The login page only shows text from
  *  this list, so nobody can craft a link that displays a fake message. */
@@ -16,43 +18,46 @@ export const LOGIN_PROBLEMS = {
   link: "That sign-in link has expired or was already used. Please ask for a new one.",
   staff: "This is a staff account. Please use the staff login.",
   emailRoll: "This email is registered with a different roll number.",
-  rollTaken: "This roll number is registered with another email. Contact the mess committee if that's wrong.",
   otherDevice: "Please open the email on the same phone where you asked for it, or type the code from the email.",
   failed: "Couldn't finish registering. Please try again.",
-  blocked: "Your account has been blocked by the mess admin. Contact the mess committee if you think this is a mistake.",
+  blocked: "This account has been blocked by the mess admin.",
 } as const;
 export type LoginProblem = keyof typeof LOGIN_PROBLEMS;
 
-/** Checks a roll no / email pair against registered users. */
+/** Before sending a code: is this a staff email, or tied to another roll no? */
 export async function checkPair(email: string, roll: string): Promise<LoginProblem | null> {
   const db = createServiceClient();
-  const [{ data: byEmail }, { data: byRoll }] = await Promise.all([
-    db.from("users").select("role, roll_no, is_active").eq("email", email).maybeSingle(),
-    db.from("users").select("email").eq("roll_no", roll).maybeSingle(),
+  const { data: id } = await db.rpc("auth_user_id_by_email", { p_email: email });
+  if (!id) return null; // first login
+
+  const [{ data: staff }, { data: auth }] = await Promise.all([
+    db.from("users").select("id").eq("id", id).maybeSingle(),
+    db.auth.admin.getUserById(id as string),
   ]);
-  if (byEmail && byEmail.role !== "student") return "staff";
-  if (byEmail && !byEmail.is_active) return "blocked";
-  if (byEmail && byEmail.roll_no !== roll) return "emailRoll";
-  if (byRoll && byRoll.email !== email) return "rollTaken";
-  return null;
+  if (staff) return "staff";
+  const registered = openRoll(auth.user?.app_metadata?.roll_enc);
+  return registered && registered !== roll ? "emailRoll" : null;
 }
 
-/** Makes sure a freshly verified login has a student `users` row. */
-export async function ensureStudentProfile(userId: string, email: string, roll: string): Promise<LoginProblem | null> {
+/**
+ * After the email is verified: make sure this login is a student with a roll
+ * no. `roll` is what they typed (empty if the sign-in link was opened on
+ * another device). `supabase` is the caller's logged-in client, refreshed so
+ * the new roll no is in its token straight away.
+ */
+export async function ensureStudentRoll(supabase: SupabaseClient, user: User, roll: string): Promise<LoginProblem | null> {
   const db = createServiceClient();
-  const { data: existing } = await db.from("users").select("role, is_active").eq("id", userId).maybeSingle();
-  if (existing) return existing.role !== "student" ? "staff" : existing.is_active ? null : "blocked";
+  const { data: staff } = await db.from("users").select("id").eq("id", user.id).maybeSingle();
+  if (staff) return "staff";
+  if (openRoll(user.app_metadata?.roll_enc)) return null; // registered before
 
   // First login: we need the roll number they typed on the form.
   if (!ROLL_RE.test(roll)) return "otherDevice";
-  // Check again: someone may have registered this roll number in the meantime.
-  const problem = await checkPair(email, roll);
-  if (problem) return problem;
-
-  const { error } = await db.from("users").insert({ id: userId, email, role: "student", roll_no: roll });
+  const { error } = await db.auth.admin.updateUserById(user.id, { app_metadata: { roll_enc: sealRoll(roll) } });
   if (error) {
-    console.error("[login] create profile:", error.message);
+    console.error("[login] save roll no:", error.message);
     return "failed";
   }
+  await supabase.auth.refreshSession(); // best effort; getSession() falls back to getUser()
   return null;
 }

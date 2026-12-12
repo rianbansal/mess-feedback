@@ -4,8 +4,9 @@ import { createClient } from "@supabase/supabase-js";
 /**
  * Supabase client with the SECRET key. It BYPASSES row-level security.
  *
- * Only used for the student side (QR lookup + saving feedback), where there
- * is no logged-in user. `server-only` makes the build fail if this file is
+ * Used for the student side (QR lookup, saving and reading their reviews by
+ * author hash; students have no RLS access of their own) and for admin-only
+ * login management. `server-only` makes the build fail if this file is
  * ever imported into browser code, so the key can't leak to phones.
  */
 export function createServiceClient() {

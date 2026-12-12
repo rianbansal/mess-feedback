@@ -1,19 +1,22 @@
 -- =====================================================================
--- Mess Feedback: database schema (v2: student, staff and admin logins)
+-- Mess Feedback: database schema (v3: students exist only inside reviews)
 -- Paste this whole file into Supabase → SQL Editor → Run.
 --
--- Main tables:   users · messes · reviews
+-- Main tables:   users (staff + admins only) · messes · reviews
 -- Helper tables: qr_codes (several per mess) · identity_reveals (audit log)
 --
 -- Who sees what (enforced by Postgres, not just the UI):
---   student → submits reviews (through our server), sees only their own
+--   student → no row anywhere except their reviews. Logs in with Supabase
+--             Auth (email code); our server writes and reads their reviews.
+--             Who wrote a review is stored ENCRYPTED with a key the database
+--             never sees (IDENTITY_KEY in the app's environment).
 --   staff   → reviews of the messes they're assigned to, WITHOUT who wrote them
 --   admin   → everything; can reveal who wrote a specific review, and every
 --             reveal is logged with a reason
 -- =====================================================================
 
 -- ---------- Enums ----------
-create type public.user_role as enum ('student', 'staff', 'admin');
+create type public.user_role as enum ('staff', 'admin');
 create type public.meal_type as enum ('breakfast', 'lunch', 'dinner');
 create type public.review_status as enum ('new', 'acknowledged', 'in_progress', 'resolved');
 
@@ -23,17 +26,16 @@ revoke all on schema private from public;
 grant usage on schema private to authenticated;
 
 -- ---------- 1. users ----------
--- One row per person who can log in. `id` is the Supabase Auth user id.
+-- Staff and admins only. `id` is the Supabase Auth user id. Students have
+-- no row here: a login without a row is a student.
 create table public.users (
   id          uuid primary key references auth.users (id) on delete cascade,
   email       text not null unique,
-  role        public.user_role not null default 'student',
+  role        public.user_role not null default 'staff',
   full_name   text check (char_length(full_name) <= 100),
-  roll_no     text unique check (roll_no ~ '^[A-Z0-9]{5,15}$'),   -- students only
   mess_ids    uuid[] not null default '{}',                     -- staff: messes they manage
   is_active   boolean not null default true,
-  created_at  timestamptz not null default now(),
-  constraint students_have_roll_no check (role <> 'student' or roll_no is not null)
+  created_at  timestamptz not null default now()
 );
 
 -- ---------- 2. messes ----------
@@ -58,9 +60,15 @@ create table public.qr_codes (
 create index qr_codes_mess_idx on public.qr_codes (mess_id);
 
 -- ---------- 3. reviews ----------
+-- author_enc:  {email, roll} sealed with AES-256-GCM by the app. Unreadable
+--               without IDENTITY_KEY, which never reaches the database.
+-- author_hash: keyed HMAC of the email. Same student → same hash, so the
+--               server can enforce one review per meal and allow edits, but
+--               the hash can't be turned back into an email without the key.
 create table public.reviews (
   id               uuid primary key default gen_random_uuid(),
-  user_id          uuid not null references public.users (id) on delete cascade,
+  author_hash      text not null check (char_length(author_hash) between 1 and 128),
+  author_enc       text not null check (char_length(author_enc) <= 1000),
   mess_id          uuid not null references public.messes (id) on delete cascade,
   meal_date        date not null,                        -- service date in IST
   meal             public.meal_type not null,
@@ -86,7 +94,7 @@ create table public.reviews (
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now(),
   -- One review per student per meal (whichever mess they ate at).
-  unique (user_id, meal_date, meal)
+  unique (author_hash, meal_date, meal)
 );
 create index reviews_mess_date_idx on public.reviews (mess_id, meal_date desc, meal);
 create index reviews_open_idx      on public.reviews (status) where status <> 'resolved';
@@ -191,14 +199,10 @@ create policy "admin manages messes" on public.messes
 create policy "admin manages qr codes" on public.qr_codes
   for all to authenticated using (private.is_admin()) with check (private.is_admin());
 
--- reviews
-create policy "own reviews; staff their messes; admin all" on public.reviews
+-- reviews (students never read them through the API; our server does)
+create policy "staff their messes; admin all" on public.reviews
   for select to authenticated
-  using (
-    user_id = (select auth.uid())
-    or private.is_admin()
-    or (private.is_staff() and mess_id = any (private.my_mess_ids()))
-  );
+  using (private.is_admin() or (private.is_staff() and mess_id = any (private.my_mess_ids())));
 create policy "staff and admin update status" on public.reviews
   for update to authenticated
   using (private.is_admin() or (private.is_staff() and mess_id = any (private.my_mess_ids())))
@@ -214,16 +218,14 @@ revoke all on public.users, public.messes, public.qr_codes, public.reviews, publ
   from anon, authenticated;
 
 grant select on public.messes, public.qr_codes, public.identity_reveals to authenticated;
--- users: everything except created_at. A student's sign-up time could be
--- matched against the time of their first review to work out who wrote it,
--- bypassing the logged reveal, so nobody can read it through the API.
-grant select (id, email, role, full_name, roll_no, mess_ids, is_active) on public.users to authenticated;
+grant select (id, email, role, full_name, mess_ids, is_active) on public.users to authenticated;
 grant update (full_name, role, mess_ids, is_active) on public.users to authenticated;   -- RLS: admin only
 grant insert, update, delete on public.messes, public.qr_codes to authenticated;         -- RLS: admin only
 
--- reviews: every column EXCEPT user_id is readable. Nobody (not even an
--- admin) can read who wrote a review through the API; the only way is
--- reveal_review_author() below, which logs it.
+-- reviews: every column EXCEPT author_hash / author_enc is readable. Nobody
+-- (not even an admin) can read them through the API; the only way is
+-- reveal_review_author() below, which logs it. Even then the database hands
+-- back ciphertext, which only our server can open.
 grant select (id, mess_id, meal_date, meal, overall_rating, taste, quantity, hygiene, temperature,
               service, tags, message, message_flagged, is_urgent, status, admin_reply, replied_at,
               created_at, updated_at)
@@ -232,9 +234,12 @@ grant select (id, mess_id, meal_date, meal, overall_rating, taste, quantity, hyg
 grant update (status, admin_reply, replied_at) on public.reviews to authenticated;
 
 -- ---------- Reveal who wrote a review (admin only, logged) ----------
+-- Logs the look-up, then returns the sealed author for the server to open.
 create function public.reveal_review_author(p_review_id uuid, p_reason text)
-returns table (roll_no text, email text, full_name text)
+returns text
 language plpgsql security definer set search_path = '' as $$
+declare
+  v_enc text;
 begin
   if not private.is_admin() then
     raise exception 'Only admins can reveal who wrote a review';
@@ -243,22 +248,23 @@ begin
     raise exception 'Please give a reason (at least 5 characters)';
   end if;
 
+  select author_enc into v_enc from public.reviews where id = p_review_id;
+  if v_enc is null then
+    raise exception 'Review not found';
+  end if;
+
   insert into public.identity_reveals (review_id, admin_id, reason)
   values (p_review_id, (select auth.uid()), trim(p_reason));
-
-  return query
-    select u.roll_no, u.email, u.full_name
-    from public.reviews r join public.users u on u.id = r.user_id
-    where r.id = p_review_id;
+  return v_enc;
 end;
 $$;
 revoke all on function public.reveal_review_author(uuid, text) from public, anon;
 grant execute on function public.reveal_review_author(uuid, text) to authenticated;
 
 -- ---------- Finding an existing login by email (server only) ----------
--- Used when an admin adds staff whose email already has an unfinished login
--- (e.g. someone requested a student code with it). Only the server's secret
--- key may call it.
+-- Used at student login (to check the roll no already tied to an email) and
+-- when an admin adds staff whose email already has a login (e.g. a student
+-- account). Only the server's secret key may call it.
 create function public.auth_user_id_by_email(p_email text) returns uuid
 language sql stable security definer set search_path = '' as $$
   select id from auth.users where lower(email) = lower(p_email) limit 1;

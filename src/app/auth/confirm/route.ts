@@ -3,14 +3,14 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { NextRequest } from "next/server";
 import { PENDING_ROLL_COOKIE } from "@/lib/cookies";
-import { ensureStudentProfile } from "@/lib/students";
+import { ensureStudentRoll } from "@/lib/students";
 import { createClient } from "@/lib/supabase/server";
 
 // The sign-in link in the login email lands here. Supabase sends one of:
 //   ?code=…                     (default "Magic Link" email template)
 //   ?token_hash=…&type=email    (if the template is customised to use it)
-// We turn it into a login session, make sure the student has a profile
-// (using the roll number remembered from the form), then open the review form.
+// We turn it into a login session, make sure the student has a roll no
+// (remembered from the form on first login), then open the review form.
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
   const code = params.get("code");
@@ -36,7 +36,7 @@ export async function GET(request: NextRequest) {
   const email = user.email.toLowerCase();
   const [pendingEmail, pendingRoll] = (cookieStore.get(PENDING_ROLL_COOKIE)?.value ?? "").split("|");
   const roll = pendingEmail === email ? (pendingRoll ?? "") : "";
-  const problem = await ensureStudentProfile(user.id, email, roll);
+  const problem = await ensureStudentRoll(supabase, user, roll);
   if (problem) {
     await supabase.auth.signOut();
     redirect(`/login?error=${problem}`);

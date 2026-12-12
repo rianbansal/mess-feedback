@@ -8,8 +8,8 @@ import StudentLoginForm from "./StudentLoginForm";
 export const metadata = { title: "Student login · Mess Feedback" };
 
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
-  const { profile, blocked } = await getSession();
-  if (profile?.role === "student") redirect("/");
+  const { profile, blocked, student } = await getSession();
+  if (student) redirect("/");
 
   // Only known messages are shown (see LOGIN_PROBLEMS), never raw URL text.
   const { error } = await searchParams;

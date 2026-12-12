@@ -1,12 +1,14 @@
 "use server";
 
 // Server Action: runs on the server when a student taps "Send feedback".
-// The student is identified by their Supabase login, verified here.
+// The student is identified by their Supabase login, verified here. Their
+// identity is stored on the review only sealed (see src/lib/identity.ts).
 
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
+import { authorHash, sealAuthor } from "@/lib/identity";
 import { CATEGORIES, EDIT_WINDOW_MS, ISSUE_TAGS, MESSAGE_MAX } from "@/lib/constants";
 import { COOKIE_OPTIONS, MESS_COOKIE } from "@/lib/cookies";
 import { getMealContext, isIsoDate, isMeal, isReviewOpen, mealLabel, type Meal } from "@/lib/meals";
@@ -26,9 +28,9 @@ const ratingOrNull = (v: FormDataEntryValue | null) => {
 
 /** "Which mess are you in?" fallback for students who didn't scan a QR code. */
 export async function chooseMess(form: FormData) {
-  const { profile } = await getSession();
+  const { student } = await getSession();
   const messId = String(form.get("mess_id") ?? "");
-  if (profile?.role === "student" && isUuid(messId)) {
+  if (student && isUuid(messId)) {
     const db = createServiceClient();
     const { data: mess } = await db.from("messes").select("id").eq("id", messId).eq("is_active", true).maybeSingle();
     if (mess) (await cookies()).set(MESS_COOKIE, mess.id, COOKIE_OPTIONS);
@@ -37,9 +39,10 @@ export async function chooseMess(form: FormData) {
 }
 
 export async function submitFeedback(_prev: SubmitState, form: FormData): Promise<SubmitState> {
-  // 1. Who? Must be a logged-in, active student.
-  const { profile } = await getSession();
-  if (!profile || profile.role !== "student") return { ok: false, error: "Please log in again." };
+  // 1. Who? Must be a logged-in student (a login with a roll no, no staff row).
+  const { student } = await getSession();
+  if (!student) return { ok: false, error: "Please log in again." };
+  const author_hash = authorHash(student.email);
 
   // 2. Which mess? (set when the student scanned the table QR code)
   const messId = (await cookies()).get(MESS_COOKIE)?.value;
@@ -82,7 +85,7 @@ export async function submitFeedback(_prev: SubmitState, form: FormData): Promis
   const { data: existing, error: findErr } = await db
     .from("reviews")
     .select("id, created_at")
-    .match({ user_id: profile.id, meal_date: serviceDate, meal })
+    .match({ author_hash, meal_date: serviceDate, meal })
     .maybeSingle();
   if (findErr) return { ok: false, error: "Something went wrong. Please try again." };
 
@@ -95,10 +98,10 @@ export async function submitFeedback(_prev: SubmitState, form: FormData): Promis
     return { ok: true, meal, edited: true };
   }
 
-  // 5. New review. The unique (user, date, meal) rule stops double-taps.
+  // 5. New review. The unique (author, date, meal) rule stops double-taps.
   const { error } = await db
     .from("reviews")
-    .insert({ ...row, user_id: profile.id, mess_id: messId, meal_date: serviceDate, meal });
+    .insert({ ...row, author_hash, author_enc: sealAuthor(student), mess_id: messId, meal_date: serviceDate, meal });
   if (error) {
     if (error.code === "23505") return { ok: false, error: alreadyDone };
     console.error("[review] insert failed:", error.message);

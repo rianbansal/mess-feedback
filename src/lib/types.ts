@@ -1,20 +1,20 @@
 import type { CategoryKey, Status } from "./constants";
 import type { Meal } from "./meals";
 
-export type Role = "student" | "staff" | "admin";
+/** Students have no `users` row, so only staff and admins have a role. */
+export type Role = "staff" | "admin";
 
-/** A row of the `users` table. */
+/** A row of the `users` table (staff and admins only). */
 export type AppUser = {
   id: string;
   email: string;
   role: Role;
   full_name: string | null;
-  roll_no: string | null;
   mess_ids: string[];
   is_active: boolean;
 };
 
-/** A review as the dashboard sees it. There is no user_id: nobody can read it. */
+/** A review as the dashboard sees it. No author columns: nobody can read them. */
 export type ReviewRow = {
   id: string;
   mess_id: string;

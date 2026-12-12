@@ -1,34 +1,48 @@
 import "server-only";
 import { redirect } from "next/navigation";
+import { openRoll, type StudentIdentity } from "./identity";
 import { createClient } from "./supabase/server";
 import type { AppUser } from "./types";
 
 /**
- * Who is logged in? Returns their row from `users`, or null.
+ * Who is logged in?
  *  - session: Supabase login cookie, verified with getClaims()
- *  - profile: the `users` row (RLS lets everyone read their own row)
- * `profile` is null for a student who verified their email but hasn't
- * finished registering a roll number yet.
+ *  - profile: the `users` row, for staff and admins (RLS: own row)
+ *  - student: a login with no `users` row whose roll no is set (sealed in
+ *    app_metadata.roll_enc). Null for a student who verified their email but
+ *    hasn't finished registering a roll number yet.
  */
 export async function getSession() {
   const supabase = await createClient();
   const { data } = await supabase.auth.getClaims();
   const userId = data?.claims?.sub;
-  if (!userId) return { supabase, userId: null, email: null, profile: null, blocked: false };
+  if (!userId) return { supabase, userId: null, email: null, profile: null, blocked: false, student: null };
 
   const { data: row } = await supabase
     .from("users")
-    .select("id, email, role, full_name, roll_no, mess_ids, is_active")
+    .select("id, email, role, full_name, mess_ids, is_active")
     .eq("id", userId)
     .maybeSingle<AppUser>();
+
+  const email = ((data.claims.email as string | undefined) ?? "").toLowerCase() || null;
+  let student: StudentIdentity | null = null;
+  if (!row && email) {
+    // The roll no is set right after the first login; an older token may not
+    // carry it yet, so ask Supabase Auth for the current value in that case.
+    let sealed = (data.claims.app_metadata as { roll_enc?: unknown } | undefined)?.roll_enc;
+    if (!sealed) sealed = (await supabase.auth.getUser()).data.user?.app_metadata?.roll_enc;
+    const roll = openRoll(sealed);
+    if (roll) student = { email, roll };
+  }
 
   return {
     supabase,
     userId,
-    email: (data.claims.email as string | undefined) ?? null,
+    email,
     profile: row?.is_active ? row : null,
-    /** Has a profile, but an admin blocked it. */
+    /** Staff/admin account that an admin blocked. */
     blocked: !!row && !row.is_active,
+    student,
   };
 }
 
@@ -36,7 +50,7 @@ export async function getSession() {
 export async function requireStaffOrAdmin() {
   const session = await getSession();
   if (!session.userId) redirect("/admin/login");
-  if (!session.profile || session.profile.role === "student") redirect("/admin/login?denied=1");
+  if (!session.profile) redirect("/admin/login?denied=1");
   return { ...session, profile: session.profile };
 }
 

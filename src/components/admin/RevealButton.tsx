@@ -13,8 +13,7 @@ export default function RevealButton({ reviewId }: { reviewId: string }) {
   if (state?.ok) {
     return (
       <p className="mt-2 rounded-lg bg-violet-50 px-3 py-2 text-sm text-violet-900">
-        👤 Roll no <strong>{state.roll_no ?? "-"}</strong> · {state.email}
-        {state.full_name ? ` · ${state.full_name}` : ""}
+        👤 Roll no <strong>{state.roll_no}</strong> · {state.email}
         <span className="ml-2 text-xs text-violet-600">(this look-up was logged)</span>
       </p>
     );

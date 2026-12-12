@@ -9,6 +9,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin, requireStaffOrAdmin } from "@/lib/auth";
 import { STATUSES } from "@/lib/constants";
+import { openAuthor } from "@/lib/identity";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { isUuid, normalizeEmail } from "@/lib/validation";
@@ -28,7 +29,7 @@ export async function signIn(_prev: { error: string } | null, form: FormData) {
   if (error || !data.user) return { error: "Wrong email or password." };
 
   const { data: me } = await supabase.from("users").select("role, is_active").eq("id", data.user.id).maybeSingle();
-  if (!me || me.role === "student" || !me.is_active) {
+  if (!me || !me.is_active) {
     await supabase.auth.signOut();
     return { error: "This account isn't an active staff or admin account." };
   }
@@ -69,22 +70,24 @@ export async function updateReview(_prev: ActionState, form: FormData): Promise<
   return done("Saved");
 }
 
-export type RevealState =
-  | { ok: true; roll_no: string | null; email: string; full_name: string | null }
-  | { ok: false; message: string }
-  | null;
+export type RevealState = { ok: true; roll_no: string; email: string } | { ok: false; message: string } | null;
 
-/** Admin only, enforced by the database function, which also logs the reveal. */
+/**
+ * Admin only, enforced by the database function, which logs the reveal and
+ * hands back the sealed author. Only this server holds the key to open it.
+ */
 export async function revealAuthor(_prev: RevealState, form: FormData): Promise<RevealState> {
   const { supabase } = await requireAdmin();
+  const id = String(form.get("id") ?? "");
+  if (!isUuid(id)) return { ok: false, message: "Invalid review." };
   const { data, error } = await supabase.rpc("reveal_review_author", {
-    p_review_id: String(form.get("id") ?? ""),
+    p_review_id: id,
     p_reason: String(form.get("reason") ?? ""),
   });
   if (error) return { ok: false, message: error.message };
-  const row = Array.isArray(data) ? data[0] : data;
-  if (!row) return { ok: false, message: "Student not found." };
-  return { ok: true, ...row };
+  const author = openAuthor(typeof data === "string" ? data : null);
+  if (!author) return { ok: false, message: "Couldn't read who wrote this (demo data, or IDENTITY_KEY has changed)." };
+  return { ok: true, roll_no: author.roll, email: author.email };
 }
 
 // ---------- Messes & QR codes (admin) ----------
@@ -176,9 +179,10 @@ export async function createStaff(_prev: ActionState, form: FormData): Promise<A
     const taken = error?.code === "email_exists" || /already/i.test(error?.message ?? "");
     if (!taken) return fail(error?.message ?? "Failed");
 
-    // The email already has a login. If it never got a profile (e.g. someone
-    // requested a student code with it and never finished), take it over;
-    // if it's a real student/staff account, refuse.
+    // The email already has a login. If it has no `users` row it's a student
+    // login (or an unfinished one): turn it into this staff login. Their past
+    // reviews aren't linked to the login, so nothing about them changes.
+    // If it's already staff/admin, refuse.
     const { data: existingId } = await db.rpc("auth_user_id_by_email", { p_email: email });
     if (!existingId) return fail("Someone already uses that email.");
     const { data: row } = await db.from("users").select("role").eq("id", existingId).maybeSingle();
@@ -231,7 +235,7 @@ export async function removeStaff(form: FormData) {
 
   const db = createServiceClient();
   const { data: target } = await db.from("users").select("role, email").eq("id", id).maybeSingle();
-  if (!target || target.role === "student") return; // students are blocked, not deleted (keeps their reviews)
+  if (!target) return;
   await db.auth.admin.deleteUser(id); // also deletes their `users` row
   console.log(`[admin] ${profile.email} removed ${target.role} ${target.email}`);
   revalidatePath("/admin/users");

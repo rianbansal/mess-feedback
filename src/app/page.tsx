@@ -7,6 +7,7 @@ import { getSession } from "@/lib/auth";
 import { EDIT_WINDOW_MS } from "@/lib/constants";
 import { MESS_COOKIE } from "@/lib/cookies";
 import { MEALS, formatDate, getMealContext, type Meal } from "@/lib/meals";
+import { authorHash } from "@/lib/identity";
 import { createServiceClient } from "@/lib/supabase/service";
 import type { ExistingReview } from "@/lib/types";
 import { isUuid } from "@/lib/validation";
@@ -17,11 +18,10 @@ import { isUuid } from "@/lib/validation";
 //   no QR scanned yet  → "scan the QR code"
 export default async function Home({ searchParams }: PageProps<"/">) {
   const { invalid } = await searchParams;
-  const { supabase, userId, profile, blocked } = await getSession();
+  const { profile, blocked, student } = await getSession();
 
   if (blocked) redirect("/login?error=blocked");
-  if (!userId || !profile) redirect("/login");
-  if (profile.role !== "student") {
+  if (profile) {
     return (
       <Notice title="You're logged in as mess staff">
         <Link href="/admin" className="font-medium underline">
@@ -30,6 +30,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       </Notice>
     );
   }
+  if (!student) redirect("/login");
 
   // Students can't read the messes table directly (RLS), so the server looks it up.
   const db = createServiceClient();
@@ -67,10 +68,11 @@ export default async function Home({ searchParams }: PageProps<"/">) {
 
   const ctx = getMealContext();
 
-  // This student's reviews for today's meals (RLS only returns their own).
-  const { data: mine } = await supabase
+  // This student's reviews for today's meals, found by their author hash.
+  const { data: mine } = await db
     .from("reviews")
     .select("meal, mess_id, created_at, overall_rating, taste, quantity, hygiene, temperature, service, tags, message")
+    .eq("author_hash", authorHash(student.email))
     .eq("meal_date", ctx.serviceDate);
 
   const existing = withEditWindow(mine ?? [], (id) => messName.get(id) ?? "another mess");
@@ -78,7 +80,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   return (
     <FeedbackForm
       messName={mess.name}
-      rollNo={profile.roll_no ?? ""}
+      rollNo={student.roll}
       serviceDate={ctx.serviceDate}
       dateLabel={formatDate(ctx.serviceDate)}
       meals={MEALS.map((m) => ({ key: m.key, label: m.label, open: ctx.available.includes(m.key), start: m.start }))}
