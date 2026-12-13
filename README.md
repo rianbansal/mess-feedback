@@ -28,11 +28,34 @@ Students rate each mess meal in **under 15 seconds** by scanning a QR code on th
 
 ## Screenshots
 
-| Student form (phone) | Admin overview | Reviews | QR codes |
-| --- | --- | --- | --- |
-| ![Student form](docs/screenshots/student-form.png) | ![Overview](docs/screenshots/admin-overview.png) | ![Reviews](docs/screenshots/admin-reviews.png) | ![QR codes](docs/screenshots/admin-qr.png) |
+**Live:** <https://mess-feedback-eight.vercel.app>
 
-*(Take these after setup and save them in `docs/screenshots/`.)*
+### Students (on a phone)
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/student-login.jpg" width="250" alt="Student login: roll number and college email"></td>
+    <td align="center"><img src="docs/screenshots/student-review.jpg" width="250" alt="Rating lunch: stars and issue chips"></td>
+    <td align="center"><img src="docs/screenshots/student-done.jpg" width="250" alt="Confirmation after rating breakfast"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>1. Log in once</b><br>Roll no + college email, then a one-time code</td>
+    <td align="center"><b>2. Rate the meal</b><br>Stars, quick issue chips, optional details</td>
+    <td align="center"><b>3. Done</b><br>Each meal has its own colour</td>
+  </tr>
+</table>
+
+### Staff & admin dashboard
+
+![Admin overview: today meal by meal, 14-day chart, category ratings, top complaints](docs/screenshots/admin-overview.jpg)
+
+![Reviews: filters, status, reply, logged "Reveal student"](docs/screenshots/admin-reviews.jpg)
+
+![Messes and QR codes: add messes, one QR per table, switch off any code](docs/screenshots/admin-messes-qr.jpg)
+
+### How it all fits together
+
+![From one tap to a fixed problem: student rates, staff sees it, admin follows up, student sees reply](docs/screenshots/workflow.jpg)
 
 ---
 
